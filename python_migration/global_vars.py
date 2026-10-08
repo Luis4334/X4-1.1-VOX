@@ -11,6 +11,7 @@ Estructura: Diccionario centralizado con prefijos de tipo ISaGRAF:
 
 import math
 from datetime import datetime
+from typing import Any
 from plc_timers import TON, TOF, ScanTimer, CycleTimer
 from function_blocks import (
     FB_SCL, FB_HLL, FB_ALARM, FB_PIDE, FB_BNOT, FB_SEL, FB_SW_AM
@@ -26,6 +27,21 @@ class GlobalVars:
         # ═══════════════════════════════════════════════════════════════
         self.b_primer_scan = True
         self.instrument_overrides = {}
+        self._daq_channel_snapshot = []
+        self._daq_last_success = False
+        self.QX0_0 = False
+        self.QX0_1 = False
+        self.QD0_0 = 0
+        self.QD0_1 = 0
+        self.i_get_sn1_sn1 = 0
+        self.i_get_sn1_sn2 = 0
+        self.i_get_sn1_sn3 = 0
+        self.i_get_sn1_sn4 = 0
+        self.i_get_sn1_sn5 = 0
+        self.i_get_sn1_sn6 = 0
+        self.i_get_sn1_sn7 = 0
+        self.i_get_sn1_sn8 = 0
+        self.r_Q_gat_sc_Estimado = 0.0
         self.b_aaaaa = False
         self.b_fijar_valores_defecto = False
         self.b_fijar_valores_defecto_ton = False

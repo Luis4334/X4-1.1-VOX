@@ -104,7 +104,7 @@ _HART_LATEST_RESULTS = {
 }
 _HART_GLOBAL = {"last_success": None, "last_error": "", "last_attempt": 0.0}
 
-_HART_POLL_INTERVAL = 3.0   # segundos entre lecturas HART
+_HART_POLL_INTERVAL = 1.5   # segundos entre lecturas HART
 
 def _hart_background_poller():
     """Hilo daemon que lee los canales HART habilitados de la BD secuencialmente.
@@ -199,7 +199,7 @@ def _hart_background_poller():
                         _HART_GLOBAL["last_error"] = result["error"]
 
                 # Retardo entre lecturas para no saturar el bus HART
-                time.sleep(0.5)
+                time.sleep(0.2)
 
         except Exception as ex:
             hart_logger.error(f"[Poller] Error inesperado en loop HART: {ex}")
@@ -581,6 +581,14 @@ def _init_and_load_pvt_balance_config():
             if V.b_PB_PVT:
                 V.r_Rso_PT = V.r_Rso_PT2
                 V.r_Bo = V.r_Bo2
+            
+            # Cargar resto de variables en V
+            if "temp_yac" in row: V.r_T_Yac_C = float(row["temp_yac"])
+            if "api_form_real" in row: V.r_API_formacion_BM = float(row["api_form_real"])
+            if "api_mez_real" in row: V.r_API_2 = float(row["api_mez_real"])
+            if "api_dil_real" in row: V.r_API_1 = float(row["api_dil_real"])
+            if "q_dil_real" in row: V.r_caudal_dil_BM = float(row["q_dil_real"])
+
             print(f"  [OK] Configuracion PVT y Balance de Masa restaurada desde BD (modo={'INGRESADA' if mode==1 else 'CALCULADA'}, RSO={rso}, BO={bo})")
         else:
             db_exec("INSERT INTO pvt_balance_config (id, pvt_mode, bo) VALUES (1, 0, 1.0)", fetch=False)
@@ -610,6 +618,18 @@ def _load_daq_channels_from_db():
                     float(r.get("scale", 1000.0)),
                     r["description"]
                 ))
+            scl_tag = r.get("scl_tag")
+            if scl_tag and r.get("ma_min") is not None:
+                try:
+                    _gv = sys.modules.get('global_vars')
+                    if _gv and hasattr(_gv, 'V'):
+                        _V = _gv.V
+                        setattr(_V, f'r_SCL_{scl_tag}_InRawMin', float(r["ma_min"]))
+                        setattr(_V, f'r_SCL_{scl_tag}_InRawMax', float(r["ma_max"]))
+                        setattr(_V, f'r_SCL_{scl_tag}_InEUMin',  float(r["eu_inst_min"]))
+                        setattr(_V, f'r_SCL_{scl_tag}_InEUMax',  float(r["eu_inst_max"]))
+                except Exception:
+                    pass
         
         if new_map:
             import fase2_entradas as _f2
@@ -1428,6 +1448,7 @@ def get_calibracion():
         "r_D_wedge_gas":  getattr(V, "r_D_wedge_gas",  0.0),
         "r_h_wedge_gas":  getattr(V, "r_h_wedge_gas",  0.0),
         "r_k_mp":         getattr(V, "r_k_mp",          0.0),
+        "r_DP_gas":       round(getattr(V, "r_DP_gas", 0.0), 2),  # crudo en inH2O
         "r_DP_gas_PK":    round(getattr(V, "r_DP_gas_PK",   0.0), 3),  # solo lectura
         "r_Beta_mp":      round(getattr(V, "r_Beta_mp",     0.0), 4),  # solo lectura
         "r_Ao_cd":        round(getattr(V, "r_Ao_cd",       0.0), 6),  # solo lectura
@@ -1487,6 +1508,7 @@ def get_propiedades():
         "presionAtm":          float(getattr(V, "r_PA",          0.0)),
         "constanteGas":        float(getattr(V, "r_R_gas",       8.314)),
         "presionCriticaGas":   float(getattr(V, "r_Pc_Gas",      0.0)),
+        "r_k_mp":              float(getattr(V, "r_k_mp",        0.0)),
         "A": float(getattr(V, "r_A_ds",    0.0)),
         "B": float(getattr(V, "r_B_ds",    0.0)),
         "C": float(getattr(V, "r_C_ds",    0.0)),
@@ -1509,6 +1531,7 @@ def set_propiedades():
         "presionAtm":          "r_PA",
         "constanteGas":        "r_R_gas",
         "presionCriticaGas":   "r_Pc_Gas",
+        "r_k_mp":              "r_k_mp",
         "A": "r_A_ds", "B": "r_B_ds", "C": "r_C_ds",
         "D": "r_D_ds", "E": "r_E_ds",
         "densidadGas": "r_d_Gas",
@@ -1751,6 +1774,21 @@ def set_pvt_balance():
                     setattr(V, "r_T_Yac_C", ty)
             except (ValueError, TypeError):
                 pass
+                
+        # Update Balance de Masa vars in Memory
+        if "apiForm_real" in d:
+            try: V.r_API_formacion_BM = float(d["apiForm_real"])
+            except: pass
+        if "apiMez_real" in d:
+            try: V.r_API_2 = float(d["apiMez_real"])
+            except: pass
+        if "apiDil_real" in d:
+            try: V.r_API_1 = float(d["apiDil_real"])
+            except: pass
+        if "qDil_real" in d:
+            try: V.r_caudal_dil_BM = float(d["qDil_real"])
+            except: pass
+
 
         if updates:
             # Asegurar que el registro id=1 exista en la tabla
@@ -2037,14 +2075,14 @@ _INSTRUMENT_MAPPING = {
     },
     "WC": {
         "daq": ["r_Local_4_I_Ch7Data"],
-        "hart": []
+        "hart": ["CORTE_AGUA"]
     }
 }
 
 
 def _sync_daq_hart_enabled_state(instrumento, modo_manual):
     """
-    Sincroniza el estado de habilitación de canales DAQ y HART cuando un instrumento
+    Sincroniza el estado de habilitación de canales DAQ, HART y Modbus RTU cuando un instrumento
     pasa a manual o a automático, dependiendo de la comunicación que esté activa.
     """
     mapping = _INSTRUMENT_MAPPING.get(instrumento)
@@ -2053,18 +2091,68 @@ def _sync_daq_hart_enabled_state(instrumento, modo_manual):
 
     enabled_val = 0 if modo_manual else 1
 
-    # Determinar si el tag está usando HART o DAQ actualmente
+    # ── Detectar si el tag está usando Modbus RTU como proceso ───────────────
+    try:
+        pv_map_local = _get_process_vars_map()
+    except Exception:
+        pv_map_local = {}
+    var_name_for_tag = None
+    for vn, info in pv_map_local.items():
+        if info.get("tag") == instrumento:
+            var_name_for_tag = vn
+            break
+
+    uses_modbus_rtu = False
+    if var_name_for_tag:
+        try:
+            rows = db_exec(
+                "SELECT id FROM modbus_rtu_variables WHERE var_name=%s AND is_process_var=1 LIMIT 1",
+                (var_name_for_tag,)
+            )
+            uses_modbus_rtu = bool(rows)
+        except Exception:
+            pass
+
+    if uses_modbus_rtu:
+        # Si la fuente es Modbus RTU y se pone en MANUAL, limpiar la asignación de proceso
+        if modo_manual:
+            try:
+                db_exec(
+                    "UPDATE modbus_rtu_variables SET is_process_var=0 WHERE var_name=%s",
+                    (var_name_for_tag,), fetch=False
+                )
+                if hasattr(V, "instrument_overrides"):
+                    V.instrument_overrides.pop(var_name_for_tag, None)
+                logger.info(f"[Sync] {instrumento}: Modbus RTU is_process_var=0 por cambio a Manual")
+            except Exception as e_mb:
+                logger.warning(f"[Sync] Error limpiando Modbus RTU para {instrumento}: {e_mb}")
+        # Si pasa a Automático desde Modbus RTU, no tocar HART/DAQ — el poller sigue inyectando
+        return
+
+    # ── Determinar si el tag está usando HART o DAQ actualmente ──────────────
     uses_hart = False
 
     # Caso 1: Instrumentos que solo existen en HART
     if instrumento in ["PI-01", "TI-02"]:
         uses_hart = True
     # Caso 2: Instrumentos que solo existen en DAQ
-    elif instrumento in ["FI-03", "WC"]:
+    elif instrumento in ["FI-03"]:
         uses_hart = False
-    # Caso 3: Instrumentos híbridos que dependen de V.b_habilitar_F_HART
+    # Caso 3: Instrumentos híbridos — detectar por cuál canal tiene enabled=1
     else:
-        uses_hart = bool(getattr(V, "b_habilitar_F_HART", False))
+        hart_types = mapping.get("hart", [])
+        if hart_types:
+            try:
+                ph = ",".join(["%s"] * len(hart_types))
+                hart_rows = db_exec(
+                    f"SELECT id FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
+                    hart_types
+                )
+                uses_hart = bool(hart_rows)
+            except Exception:
+                uses_hart = bool(getattr(V, "b_habilitar_F_HART", False))
+        else:
+            uses_hart = False
 
     if uses_hart:
         hart_types = mapping.get("hart", [])
@@ -3156,20 +3244,32 @@ def daq_get_config():
 def daq_save_config():
     """
     Guarda (UPSERT) la configuración de un canal en la BD.
-    Payload: { channel_addr, v_name, description, scale, eu_min, eu_max, enabled, modbus_addr }
+    Payload: { channel_addr, v_name, description, scale, eu_min, eu_max, enabled, modbus_addr,
+               ma_min, ma_max, eu_inst_min, eu_inst_max, mapped_var, scl_tag }
     """
     d = request.get_json() or {}
     required = ["channel_addr", "v_name", "description"]
     if not all(k in d for k in required):
         return jsonify({"error": "Faltan campos requeridos"}), 400
 
+    # Campos de escalamiento nuevos
+    ma_min      = float(d.get("ma_min",      4.0))
+    ma_max      = float(d.get("ma_max",      20.0))
+    eu_inst_min = float(d.get("eu_inst_min", 0.0))
+    eu_inst_max = float(d.get("eu_inst_max", 100.0))
+    mapped_var  = d.get("mapped_var") or None
+    scl_tag     = d.get("scl_tag")    or None
+
     db_exec(
         """INSERT INTO daq_channel_config
-             (channel_addr, v_name, description, scale, eu_min, eu_max, enabled, modbus_addr)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+             (channel_addr, v_name, description, scale, eu_min, eu_max, enabled, modbus_addr,
+              ma_min, ma_max, eu_inst_min, eu_inst_max, mapped_var, scl_tag)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
            ON DUPLICATE KEY UPDATE
              v_name=%s, description=%s, scale=%s,
-             eu_min=%s, eu_max=%s, enabled=%s, modbus_addr=%s, updated_at=NOW()""",
+             eu_min=%s, eu_max=%s, enabled=%s, modbus_addr=%s,
+             ma_min=%s, ma_max=%s, eu_inst_min=%s, eu_inst_max=%s,
+             mapped_var=%s, scl_tag=%s, updated_at=NOW()""",
         (
             int(d["channel_addr"]),
             d["v_name"], d["description"],
@@ -3178,6 +3278,7 @@ def daq_save_config():
             float(d.get("eu_max", 20.0)),
             bool(d.get("enabled", True)),
             int(d.get("modbus_addr", d["channel_addr"])),
+            ma_min, ma_max, eu_inst_min, eu_inst_max, mapped_var, scl_tag,
             # ON DUPLICATE KEY values:
             d["v_name"], d["description"],
             float(d.get("scale", 1000.0)),
@@ -3185,14 +3286,67 @@ def daq_save_config():
             float(d.get("eu_max", 20.0)),
             bool(d.get("enabled", True)),
             int(d.get("modbus_addr", d["channel_addr"])),
+            ma_min, ma_max, eu_inst_min, eu_inst_max, mapped_var, scl_tag,
         ),
         fetch=False,
     )
-    
-    # Recargar la configuración en caliente
+
+    # ── Actualizar variables SCL en V en caliente (sin reinicar) ─────────────
+    # Si scl_tag está definido, aplicar los rangos directamente en el objeto V
+    # para que fase2_entradas.py los use en el próximo ciclo de escaneo.
+    if scl_tag:
+        try:
+            import sys as _sys
+            _gv = _sys.modules.get('global_vars')
+            if _gv and hasattr(_gv, 'V'):
+                _V = _gv.V
+                setattr(_V, f'r_SCL_{scl_tag}_InRawMin', ma_min)
+                setattr(_V, f'r_SCL_{scl_tag}_InRawMax', ma_max)
+                setattr(_V, f'r_SCL_{scl_tag}_InEUMin',  eu_inst_min)
+                setattr(_V, f'r_SCL_{scl_tag}_InEUMax',  eu_inst_max)
+                logger.info(f"[DAQ] SCL {scl_tag} actualizado en V: Raw[{ma_min}–{ma_max}] EU[{eu_inst_min}–{eu_inst_max}]")
+        except Exception as _e:
+            logger.warning(f"[DAQ] No se pudo actualizar SCL en V para tag '{scl_tag}': {_e}")
+
+    # Recargar la configuración del _INPUT_MAP en caliente
     _load_daq_channels_from_db()
-    
-    return jsonify({"ok": True, "channel_addr": d["channel_addr"]})
+
+    disabled_msg = ""
+    # Nueva lógica de cruce: Si se habilitó, deshabilitar su contraparte HART
+    if bool(d.get("enabled", True)):
+        daq_v_name = d["v_name"]
+        for tag, mapping in _INSTRUMENT_MAPPING.items():
+            if daq_v_name in mapping.get("daq", []):
+                hart_types = mapping.get("hart", [])
+                if hart_types:
+                    placeholders = ",".join(["%s"] * len(hart_types))
+                    db_exec(f"UPDATE hart_channel_config SET enabled = 0 WHERE instrument_type IN ({placeholders})", hart_types, fetch=False)
+                    disabled_msg = f"Se deshabilitó HART ({', '.join(hart_types)}) para {tag}."
+
+    return jsonify({"ok": True, "channel_addr": d["channel_addr"], "message": disabled_msg})
+
+
+@app.route("/api/daq/scl_map", methods=["GET"])
+def daq_scl_map():
+    """
+    Retorna un mapa { v_name → scl_tag } para que el frontend pueda auto-rellenar
+    el campo scl_tag al abrir el editor de un canal AI.
+    """
+    # Mapa estático basado en _INPUT_MAP de fase2_entradas
+    _SCL_MAP = {
+        "r_Local_2_I_Ch0Data": "LIT",
+        "r_Local_2_I_Ch1Data": "FT_01",
+        "r_Local_2_I_Ch2Data": "VORTEX_Q_01",
+        "r_Local_2_I_Ch3Data": "FT_04",
+        "r_Local_4_I_Ch0Data": "FT_02",
+        "r_Local_4_I_Ch1Data": "DP_01",
+        "r_Local_4_I_Ch2Data": "TIT",
+        "r_Local_4_I_Ch3Data": "VORTEX_Q_01",
+        "r_Local_4_I_Ch4Data": "PT",
+        "r_Local_4_I_Ch5Data": "VORTEX_T_01",
+        "r_Local_4_I_Ch7Data": "WC",
+    }
+    return jsonify(_SCL_MAP)
 
 @app.route("/api/daq/ao_config", methods=["GET"])
 def daq_get_ao_config():
@@ -3801,14 +3955,21 @@ def _ensure_modbus_cmd_tables():
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""", fetch=False)
 
         db_exec("""CREATE TABLE IF NOT EXISTS modbus_rtu_variables (
-            id          INT AUTO_INCREMENT PRIMARY KEY,
-            command_id  INT          NOT NULL,
-            var_index   INT          NOT NULL DEFAULT 0,
-            var_name    VARCHAR(100) NOT NULL DEFAULT '',
-            var_label   VARCHAR(100) NOT NULL DEFAULT '',
-            current_val DOUBLE       DEFAULT NULL,
-            updated_at  DATETIME     DEFAULT NOW() ON UPDATE NOW()
+            id              INT AUTO_INCREMENT PRIMARY KEY,
+            command_id      INT          NOT NULL,
+            var_index       INT          NOT NULL DEFAULT 0,
+            var_name        VARCHAR(100) NOT NULL DEFAULT '',
+            var_label       VARCHAR(100) NOT NULL DEFAULT '',
+            is_process_var  TINYINT(1)   NOT NULL DEFAULT 0,
+            current_val     DOUBLE       DEFAULT NULL,
+            updated_at      DATETIME     DEFAULT NOW() ON UPDATE NOW()
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""", fetch=False)
+
+        # Migración: agregar columna is_process_var si no existe (tablas creadas antes de esta versión)
+        cols = {r.get('Field') for r in (db_exec("SHOW COLUMNS FROM modbus_rtu_variables") or [])}
+        if 'is_process_var' not in cols:
+            db_exec("ALTER TABLE modbus_rtu_variables ADD COLUMN is_process_var TINYINT(1) NOT NULL DEFAULT 0 AFTER var_label", fetch=False)
+            logger.info("[ModbusRTU] Columna 'is_process_var' agregada a modbus_rtu_variables")
     except Exception as e:
         logger.warning(f"[ModbusRTU-CMD] No se pudo crear tabla: {e}")
 
@@ -3996,22 +4157,180 @@ def modbus_rtu_delete_command(cmd_id):
 def modbus_rtu_save_variables(cmd_id):
     """
     Guarda los nombres/etiquetas de las variables de un comando.
-    Payload: [ { var_index, var_name, var_label }, ... ]
+    Payload: [ { var_index, var_name, var_label, is_process_var }, ... ]
+    Si is_process_var=1, deshabilita automáticamente la fuente HART/DAQ para esa variable.
     """
     vars_list = request.get_json() or []
     try:
+        cross_messages = []
         for v in vars_list:
+            is_pv = int(bool(v.get("is_process_var", False)))
+            var_name = str(v.get("var_name", ""))[:100]
+            var_label = str(v.get("var_label", ""))[:100]
             db_exec(
                 """UPDATE modbus_rtu_variables
-                   SET var_name=%s, var_label=%s, updated_at=NOW()
+                   SET var_name=%s, var_label=%s, is_process_var=%s, updated_at=NOW()
                    WHERE command_id=%s AND var_index=%s""",
-                (str(v.get("var_name",""))[:100], str(v.get("var_label",""))[:100],
-                 cmd_id, int(v.get("var_index", 0))),
+                (var_name, var_label, is_pv, cmd_id, int(v.get("var_index", 0))),
                 fetch=False
             )
-        return jsonify({"ok": True})
+            # Cruce automático: si es variable de proceso, deshabilitar HART/DAQ y sincronizar Rangos y Alarmas
+            if is_pv and var_name:
+                pv_map_local = _get_process_vars_map()
+                pv_info = pv_map_local.get(var_name, {})
+                tag_for_var = pv_info.get("tag")
+
+                if tag_for_var:
+                    mapping = _INSTRUMENT_MAPPING.get(tag_for_var, {})
+                    hart_types   = mapping.get("hart", [])
+                    daq_channels = mapping.get("daq", [])
+
+                    # Deshabilitar canales HART asociados
+                    if hart_types:
+                        placeholders = ",".join(["%s"] * len(hart_types))
+                        db_exec(f"UPDATE hart_channel_config SET enabled=0 WHERE instrument_type IN ({placeholders})",
+                                hart_types, fetch=False)
+
+                    # Deshabilitar canales DAQ asociados
+                    if daq_channels:
+                        placeholders = ",".join(["%s"] * len(daq_channels))
+                        db_exec(f"UPDATE daq_channel_config SET enabled=0 WHERE v_name IN ({placeholders})",
+                                daq_channels, fetch=False)
+                        _load_daq_channels_from_db()
+
+                    # ✅ FIX: Poner modo_manual=0 (Automático) en tabla_configuracion_alarma
+                    db_exec(
+                        "UPDATE tabla_configuracion_alarma SET modo_manual=0, valor_manual=NULL "
+                        "WHERE instrumento=%s OR UPPER(instrumento)=%s",
+                        (tag_for_var, tag_for_var.upper()), fetch=False
+                    )
+                    logger.info(f"[ModbusRTU-Vars] {tag_for_var}: modo_manual=0 (Automático) por asignación Modbus RTU")
+
+                    # ✅ FIX: Limpiar instrument_overrides para que el poller pueda inyectar el nuevo valor
+                    if not hasattr(V, "instrument_overrides"):
+                        V.instrument_overrides = {}
+                    V.instrument_overrides.pop(var_name, None)
+
+                    cross_messages.append(
+                        f"{tag_for_var}: fuente → Modbus RTU | HART/DAQ deshabilitados | Modo Automático restaurado"
+                    )
+
+            elif not is_pv and var_name:
+                # Si se quitó is_process_var, limpiar el override de esa variable
+                if hasattr(V, "instrument_overrides"):
+                    V.instrument_overrides.pop(var_name, None)
+
+        return jsonify({"ok": True, "messages": cross_messages})
     except Exception as e:
+        logger.error(f"[ModbusRTU-Vars] Error guardando variables: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+# ─── Variables de proceso para selector Modbus RTU ───────────────────────────
+_PROCESS_VARS_FULL = [
+    # (var_name,              label,                                tag,       daq_ch,                 hart_types)
+    ("r_LIT_001",            "Nivel Separador (LI-01)",             "LI-01",   "r_Local_2_I_Ch0Data",  ["NIVEL"]),
+    ("r_PDT_01",             "DP Laminar Alta (PDI-01)",            "PDI-01",  "r_Local_2_I_Ch1Data",  ["LAMINAR_A"]),
+    ("r_PDT_03",             "DP Laminar Baja (PDI-03)",            "PDI-03",  "r_Local_2_I_Ch3Data",  ["LAMINAR_B"]),
+    ("r_PDT_02",             "DP Wedge Liquido (PDI-02)",           "PDI-02",  "r_Local_4_I_Ch0Data",  ["WEDGE_LIQ"]),
+    ("r_P_Gas",              "Presion Gas (PI-01)",                 "PI-01",   "r_Local_4_I_Ch4Data",  ["WEDGE_GAS"]),
+    ("r_T_Oil_C",            "Temperatura Aceite C (TI-01)",        "TI-01",   "r_Local_4_I_Ch2Data",  ["WEDGE_LIQ"]),
+    ("r_T_Gas",              "Temperatura Gas C (TI-02)",           "TI-02",   "r_Local_4_I_Ch5Data",  ["WEDGE_GAS"]),
+    ("r_Transmisor_Gas",     "Flujo Gas Vortex (FI-03)",            "FI-03",   "r_Local_2_I_Ch2Data",  []),
+    ("r_WC",                 "Water Cut % (WC)",                    "WC",      "r_Local_4_I_Ch7Data",  []),
+    ("r_nivel_aux",          "Nivel Auxiliar (NIV-AUX)",            "NIV-AUX", None,                   []),
+    ("r_P_Oil",              "Presion Aceite (PI-02)",              "PI-02",   "r_Local_4_I_Ch1Data",  []),
+    ("r_Q_DIL_MEDIDO",       "Flujo Diluente Coriolis",             None,      None,                   []),
+    ("Coriolis_Density",     "Densidad Coriolis (gr/cm3)",          None,      None,                   []),
+    ("Coriolis_Temp",        "Temperatura Coriolis (F)",            None,      None,                   []),
+    ("Coriolis_Vol_flow_Rate","Caudal Volumetrico Coriolis (B/D)",  None,      None,                   []),
+]
+
+
+def _get_process_vars_map():
+    """Dict { var_name -> {tag, label, daq_ch, hart_types} } para busquedas rapidas."""
+    return {
+        vn: {"tag": tag, "label": lbl, "daq_ch": dch, "hart_types": ht}
+        for vn, lbl, tag, dch, ht in _PROCESS_VARS_FULL
+    }
+
+
+def _detect_current_source(var_name, info):
+    """Detecta si la variable se lee desde modbus, hart, daq o manual."""
+    try:
+        rows = db_exec(
+            "SELECT id FROM modbus_rtu_variables WHERE var_name=%s AND is_process_var=1 LIMIT 1",
+            (var_name,)
+        )
+        if rows:
+            return "modbus"
+        hart_types = (info or {}).get("hart_types", [])
+        if hart_types:
+            ph = ",".join(["%s"] * len(hart_types))
+            hart_rows = db_exec(
+                f"SELECT id FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
+                hart_types
+            )
+            if hart_rows:
+                return "hart"
+        daq_ch = (info or {}).get("daq_ch")
+        if daq_ch:
+            daq_rows = db_exec(
+                "SELECT id FROM daq_channel_config WHERE v_name=%s AND enabled=1 LIMIT 1",
+                (daq_ch,)
+            )
+            if daq_rows:
+                return "daq"
+        return "manual"
+    except Exception:
+        return "unknown"
+
+
+@app.route("/api/modbus_rtu/process_vars", methods=["GET"])
+def modbus_rtu_process_vars():
+    """
+    Devuelve la lista de variables de proceso disponibles para asignar a comandos Modbus.
+    Query param: ?scope=map (solo las del mapa de instrumentos, default)
+                 ?scope=all (todas las variables numericas del objeto V)
+    """
+    scope = request.args.get("scope", "map")
+    result = []
+
+    if scope == "all":
+        try:
+            import sys as _sys
+            import importlib as _imp
+            gv_mod = _imp.import_module("global_vars")
+            sample_v = gv_mod.GlobalVars()
+            pv_map = _get_process_vars_map()
+            for k in sorted(vars(sample_v)):
+                if k.startswith("_"):
+                    continue
+                val = getattr(sample_v, k)
+                if not isinstance(val, (int, float)):
+                    continue
+                info = pv_map.get(k)
+                result.append({
+                    "var_name": k,
+                    "label":    (info or {}).get("label") or k,
+                    "tag":      (info or {}).get("tag"),
+                    "source":   _detect_current_source(k, info),
+                    "in_map":   k in pv_map,
+                })
+        except Exception as e:
+            logger.warning(f"[process_vars] Error generando lista 'all': {e}")
+    else:
+        for vn, lbl, tag, dch, ht in _PROCESS_VARS_FULL:
+            info = {"tag": tag, "label": lbl, "daq_ch": dch, "hart_types": ht}
+            result.append({
+                "var_name": vn,
+                "label":    lbl,
+                "tag":      tag,
+                "source":   _detect_current_source(vn, info),
+                "in_map":   True,
+            })
+
+    return jsonify(result)
 
 
 @app.route("/api/modbus_rtu/live_values", methods=["GET"])
@@ -4261,28 +4580,41 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
         result["values"]      = parsed_values
         result["latency_ms"]  = latency
 
-        # Persistir valores en BD
+        # Persistir valores en BD e inyectar en V si es variable de proceso
         cmd_id = cmd.get("id")
         if cmd_id and any_success:
             try:
                 vars_rows = db_exec(
-                    "SELECT id, var_index, var_name FROM modbus_rtu_variables WHERE command_id=%s ORDER BY var_index",
+                    "SELECT id, var_index, var_name, is_process_var FROM modbus_rtu_variables WHERE command_id=%s ORDER BY var_index",
                     (cmd_id,)
                 ) or []
                 overrides = getattr(V, "instrument_overrides", {})
                 for vr in vars_rows:
-                    v_name = vr.get("var_name")
-                    if v_name and v_name in overrides:
+                    v_name     = vr.get("var_name")
+                    is_pv      = bool(vr.get("is_process_var", 0))
+                    vi         = vr["var_index"]
+                    val        = parsed_values[vi] if vi < len(parsed_values) else None
+                    if val is None:
                         continue
-                    vi  = vr["var_index"]
-                    val = parsed_values[vi] if vi < len(parsed_values) else None
-                    if val is not None:
-                        db_exec(
-                            "UPDATE modbus_rtu_variables SET current_val=%s, updated_at=NOW() WHERE id=%s",
-                            (val, vr["id"]), fetch=False
-                        )
+                    # Persistir en BD siempre
+                    db_exec(
+                        "UPDATE modbus_rtu_variables SET current_val=%s, updated_at=NOW() WHERE id=%s",
+                        (val, vr["id"]), fetch=False
+                    )
+                    # Inyectar en el objeto V si es variable de proceso
+                    if is_pv and v_name:
+                        try:
+                            setattr(V, v_name, float(val))
+                            overrides[v_name] = float(val)
+                            if not hasattr(V, "instrument_overrides"):
+                                V.instrument_overrides = {}
+                            V.instrument_overrides[v_name] = float(val)
+                            logger.debug(f"[ModbusRTU] Inyectado V.{v_name}={val} desde Modbus")
+                        except Exception as e_inj:
+                            logger.warning(f"[ModbusRTU] No se pudo inyectar V.{v_name}: {e_inj}")
             except Exception as e_db:
                 logger.debug(f"[ModbusRTU] Error persistiendo a BD: {e_db}")
+
 
     except Exception as e:
         result["error"] = str(e)
@@ -4522,6 +4854,205 @@ def ws_toggle_lazos(_data=None):
         logger.error(f"Error guardando variables retenidas al cambiar lazos (WS): {e}")
         
     emit("lazos_status", {"lazos_habilitados": not V.b_DESHABILITA_PID}, broadcast=True)
+
+
+# ─────────────────────────────────────────────────────────────
+# MONITOR DE VARIABLES — Canvas Layout API
+# ─────────────────────────────────────────────────────────────
+
+def _ensure_canvas_layout_table():
+    """Crea la tabla canvas_layout si no existe (para persistir el lienzo del monitor)."""
+    try:
+        db_exec("""CREATE TABLE IF NOT EXISTS canvas_layout (
+            id         INT AUTO_INCREMENT PRIMARY KEY,
+            var_name   VARCHAR(100) NOT NULL,
+            var_label  VARCHAR(100) NOT NULL DEFAULT '',
+            color      VARCHAR(30)  NOT NULL DEFAULT 'blue',
+            pos_x      INT          NOT NULL DEFAULT 20,
+            pos_y      INT          NOT NULL DEFAULT 20,
+            updated_at DATETIME     DEFAULT NOW() ON UPDATE NOW()
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4""", fetch=False)
+    except Exception as e:
+        logger.warning(f"[CanvasLayout] No se pudo crear tabla: {e}")
+
+try:
+    _ensure_canvas_layout_table()
+except Exception:
+    pass
+
+
+@app.route("/api/modbus_rtu/variables/list", methods=["GET"])
+def canvas_list_modbus_variables():
+    """
+    Retorna TODAS las variables disponibles para el Monitor de Variables:
+      - Modbus RTU: tabla modbus_rtu_variables (var_name, var_label, current_val)
+      - DAQ AI:     canales analógicos de la DAQ (var, desc, valor en mA o EU)
+      - HART:       canales HART habilitados (v_name, description, pv1.value)
+    Cada entrada incluye un campo 'source' = 'modbus' | 'daq' | 'hart'.
+    Usado por el Monitor de Variables para poblar el selector automáticamente.
+    """
+    result = []
+
+    # ── 1. Variables Modbus RTU ───────────────────────────────────────────────
+    try:
+        _ensure_modbus_cmd_tables()
+        rows = db_exec(
+            """SELECT v.id, v.var_name, v.var_label, v.current_val
+               FROM modbus_rtu_variables v
+               WHERE v.var_name IS NOT NULL AND v.var_name != ''
+               ORDER BY v.var_name"""
+        ) or []
+        for r in rows:
+            result.append({
+                "source":      "modbus",
+                "id":          r.get("id"),
+                "var_name":    r.get("var_name", ""),
+                "var_label":   r.get("var_label", ""),
+                "current_val": float(r["current_val"]) if r.get("current_val") is not None else None,
+            })
+    except Exception as e:
+        logger.warning(f"[CanvasLayout] Error listando variables Modbus: {e}")
+
+    # ── 2. Variables DAQ (canales AI) ─────────────────────────────────────────
+    try:
+        import fase2_entradas as _f2
+        snapshot = getattr(_f2.V, "_daq_channel_snapshot", None) or []
+        for ch in snapshot:
+            var_name = ch.get("var") or f"DAQ_CH{ch.get('ch', '?')}"
+            desc     = ch.get("desc") or var_name
+            # Valor en mA; si open_wire→ None
+            ma_val   = ch.get("ma")
+            current_val = float(ma_val) if ma_val is not None else None
+            result.append({
+                "source":      "daq",
+                "id":          None,
+                "var_name":    var_name,
+                "var_label":   desc,
+                "current_val": current_val,
+            })
+    except Exception as e:
+        logger.warning(f"[CanvasLayout] Error listando variables DAQ: {e}")
+
+    # ── 3. Variables HART (canales habilitados) ───────────────────────────────
+    try:
+        # Leer configuración de canales de la BD para obtener descripción/etiqueta
+        hart_cfg_rows = db_exec(
+            "SELECT channel_idx, v_name, description, enabled FROM hart_channel_config ORDER BY channel_idx"
+        ) or []
+        hart_cfg = {int(r["channel_idx"]): r for r in hart_cfg_rows}
+
+        with _HART_CACHE_LOCK:
+            for idx, res in sorted(_HART_LATEST_RESULTS.items()):
+                cfg     = hart_cfg.get(idx, {})
+                enabled = int(cfg.get("enabled", 1))
+                if not enabled:
+                    continue
+                v_name  = cfg.get("v_name") or f"HART_CH{idx}"
+                desc    = cfg.get("description") or v_name
+                
+                # Exponer la corriente de lazo (mA)
+                pv_curr = res.get("pv_current")
+                if pv_curr is not None:
+                    result.append({
+                        "source":      "hart",
+                        "id":          None,
+                        "var_name":    f"{v_name}_mA",
+                        "var_label":   f"{desc} (Corriente)",
+                        "current_val": float(pv_curr),
+                    })
+
+                # Exponer PV1, PV2, PV3, PV4
+                for i in range(1, 5):
+                    pv_obj = res.get(f"pv{i}") or {}
+                    val = pv_obj.get("value")
+                    if val is not None:
+                        unit = pv_obj.get("unit") or ""
+                        unit_str = f" [{unit}]" if unit and unit != "-" else ""
+                        result.append({
+                            "source":      "hart",
+                            "id":          None,
+                            "var_name":    f"{v_name}_PV{i}",
+                            "var_label":   f"{desc} (PV{i}){unit_str}",
+                            "current_val": float(val),
+                        })
+    except Exception as e:
+        logger.warning(f"[CanvasLayout] Error listando variables HART: {e}")
+
+    return jsonify(result)
+
+
+
+@app.route("/api/canvas_layout", methods=["GET"])
+def canvas_layout_get():
+    """
+    Retorna el layout completo guardado del lienzo de variables.
+    Respuesta: [ { id, var_name, var_label, color, pos_x, pos_y, current_val } ]
+    """
+    try:
+        _ensure_canvas_layout_table()
+        rows = db_exec(
+            "SELECT * FROM canvas_layout ORDER BY id"
+        ) or []
+        # Enriquecer con current_val desde modbus_rtu_variables
+        result = []
+        for r in rows:
+            var_name = r.get("var_name", "")
+            current_val = None
+            try:
+                vrow = db_exec(
+                    "SELECT current_val FROM modbus_rtu_variables WHERE var_name=%s LIMIT 1",
+                    (var_name,)
+                )
+                if vrow:
+                    raw = vrow[0].get("current_val")
+                    current_val = float(raw) if raw is not None else None
+            except Exception:
+                pass
+            result.append({
+                "id":          r.get("id"),
+                "var_name":    var_name,
+                "var_label":   r.get("var_label", ""),
+                "color":       r.get("color", "blue"),
+                "pos_x":       r.get("pos_x", 20),
+                "pos_y":       r.get("pos_y", 20),
+                "current_val": current_val,
+            })
+        return jsonify(result)
+    except Exception as e:
+        logger.error(f"[CanvasLayout] Error obteniendo layout: {e}")
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/canvas_layout", methods=["POST"])
+def canvas_layout_save():
+    """
+    Guarda (reemplaza) el layout completo del lienzo de variables.
+    Payload: [ { var_name, var_label, color, pos_x, pos_y }, ... ]
+    Estrategia: borra todo y re-inserta (simplifica la lógica de IDs temporales del frontend).
+    """
+    cards = request.get_json() or []
+    try:
+        _ensure_canvas_layout_table()
+        db_exec("DELETE FROM canvas_layout", fetch=False)
+        for card in cards:
+            var_name  = str(card.get("var_name",  ""))[:100]
+            var_label = str(card.get("var_label", ""))[:100]
+            color     = str(card.get("color",     "blue"))[:30]
+            pos_x     = int(card.get("pos_x", 20))
+            pos_y     = int(card.get("pos_y", 20))
+            if not var_name:
+                continue
+            db_exec(
+                """INSERT INTO canvas_layout (var_name, var_label, color, pos_x, pos_y)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (var_name, var_label, color, pos_x, pos_y),
+                fetch=False
+            )
+        logger.info(f"[CanvasLayout] Layout guardado: {len(cards)} tarjetas")
+        return jsonify({"ok": True, "count": len(cards)})
+    except Exception as e:
+        logger.error(f"[CanvasLayout] Error guardando layout: {e}")
+        return jsonify({"error": str(e)}), 500
 
 
 # ─────────────────────────────────────────────────────────────

@@ -116,13 +116,14 @@ def f05b_analogicas():
         V.r_v_oil_medida = _fb_HLL_mp[1].r_Out
 
     # WC: señal analógica escalada → selector manual/auto → HLL
-    if "r_WC" not in overrides:
-        rm, rx, em, ex = _scl_params('WC')
-        _fb_SCL['WC'].execute(V.r_Local_4_I_Ch7Data, rm, rx, em, ex)
-        _fb_SEL_06_mp.execute(float(V.i_WC_MAN), _fb_SCL['WC'].r_Out, V.b_WC_SW)
-        lo, hi = _hll_mp(2)
-        _fb_HLL_mp[2].execute(_fb_SEL_06_mp.r_Out, lo, hi)
-        V.r_WC = _fb_HLL_mp[2].r_Out
+    # (Deshabilitado: r_WC ya se escala en fase2_entradas.py o se inyecta por HART)
+    # if "r_WC" not in overrides:
+    #     rm, rx, em, ex = _scl_params('WC')
+    #     _fb_SCL['WC'].execute(V.r_Local_4_I_Ch7Data, rm, rx, em, ex)
+    #     _fb_SEL_06_mp.execute(float(V.i_WC_MAN), _fb_SCL['WC'].r_Out, V.b_WC_SW)
+    #     lo, hi = _hll_mp(2)
+    #     _fb_HLL_mp[2].execute(_fb_SEL_06_mp.r_Out, lo, hi)
+    #     V.r_WC = _fb_HLL_mp[2].r_Out
 
     # GVF: selector manual/Modbus → HLL
     if "r_GVoidF" not in overrides:

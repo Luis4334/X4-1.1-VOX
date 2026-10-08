@@ -150,7 +150,7 @@ const App = {
           @open-pid="openPid"/>
 
         <div v-if="page==='inicio_prueba'" class="flex-1 overflow-y-auto overflow-x-hidden">
-          <inicio-prueba-page :proc="proc" @toast="showToast" />
+          <inicio-prueba-page :proc="proc" :instrument-selection="instrumentSelection" @toast="showToast" />
         </div>
 
         <div v-if="page==='propiedades'" class="flex-1 overflow-y-auto overflow-x-hidden">
@@ -181,6 +181,7 @@ const App = {
           <rangos-page
             :alarmas="alarmas"
             :proc="proc"
+            :instrument-selection="instrumentSelection"
             @saved="loadAlarmas"
             @toast="showToast"/>
         </div>
@@ -209,6 +210,17 @@ const App = {
 
         <div v-if="page==='modbus_rtu_config'" class="flex-1 overflow-y-auto overflow-x-hidden">
           <modbus-rtu-config-page />
+        </div>
+
+        <div v-if="page==='variable_canvas'" class="flex-1 overflow-hidden">
+          <variable-canvas-page
+            :proc="proc"
+            :pid_p="pid_p"
+            :pid_n="pid_n"
+            :alarmas="alarmas"
+            :lazos="lazos"
+            :instrument-selection="instrumentSelection"
+            @open-pid="openPid" />
         </div>
       </div>
     </div>
@@ -288,6 +300,8 @@ const App = {
 
     const navItems = [
       { key: 'proceso', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M240-440h360v-80H240v80Zm0-120h360v-80H240v80Zm-80 400q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-480H160v480Zm0 0v-480 480Z"/></svg>`, label: 'Inicio / Proceso' },
+      { key: 'variable_canvas', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-480H200v480Zm80-80v-80h160v80H280Zm0-160v-80h400v80H280Zm240 160v-80h160v80H520Z"/></svg>`, label: 'Monitor Variables' },
+      { key: 'historico_alarmas', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="#e3e3e3"><path d="M440-120v-200h80v200h-80Zm323-101L621-362l57-57 141 142-56 56Zm-566 0-56-56 141-142 57 57-142 141Zm3-539v40h560v-40H200Zm124 120 12 40h288l12-40H324Zm12 120q-26 0-47-15.5T260-576l-20-64h-40q-33 0-56.5-23.5T120-720v-120h720v120q0 33-23.5 56.5T760-640h-40l-26 68q-9 23-29 37.5T620-520H336ZM200-760v40-40Z"/></svg>`, label: 'Hist. Alarmas' },
       {
         key: 'prueba',
         icon: '🧪',
@@ -297,7 +311,6 @@ const App = {
           { key: 'data_cruda', label: 'Data Cruda' },
           { key: 'prueba_progreso', label: 'Prueba Progreso' },
           { key: 'reportes', label: 'Reportes' },
-          { key: 'historico_alarmas', label: 'Hist. Alarmas' },
         ]
       },
       {
@@ -308,7 +321,7 @@ const App = {
         children: [
           { key: 'propiedades', label: 'Propiedades' },
           { key: 'rangos', label: 'Rangos y Alarmas' },
-          { key: 'config_instrument_2', label: 'Config. Instrumentos' },
+          { key: 'config_instrument_2', label: 'Seleccion Instrumentos' },
           { key: 'config_instrument_3', label: 'Selección de Fórmulas' },
           { key: 'calibracion', label: 'Datos Calibración' },
           { key: 'daq_config', label: 'Config AI/AO/DI/DO' },
@@ -548,7 +561,7 @@ const ProcesoPage = {
         </div>
         <div class="pid-tag" :class="alarmCls('Coriolis_Vol_flow_Rate')">
           <div class="pt-name">Caudal</div>
-          <div class="pt-val">{{ fmt(proc.Coriolis_Vol_flow_Rate, 2) }}<span class="pt-unit"> BB/D</span></div>
+          <div class="pt-val">{{ fmt(proc.r_caudal_dil_BM, 2) }}<span class="pt-unit"> BB/D</span></div>
         </div>
       </div>
 
@@ -574,6 +587,33 @@ const ProcesoPage = {
 
       <!-- Banner lazos deshabilitados -->
       <div v-if="!lazos" class="pid-lazos-banner">⚠️ LAZOS DESHABILITADOS</div>
+
+      <!-- ══ TARJETAS CANVAS PERSONALIZADAS (solo lectura) ══ -->
+      <!-- Cargadas desde canvas_layout, actualizadas cada 2s con valores Modbus -->
+      <div v-for="card in canvasCards" :key="card.id"
+           class="var-card absolute pointer-events-none select-none"
+           :style="{
+             left:        card.pos_x + 'px',
+             top:         card.pos_y + 'px',
+             borderColor: card._color.border,
+             boxShadow:   '0 4px 16px rgba(0,0,0,0.4), 0 0 8px ' + card._color.glow,
+             zIndex:      50,
+           }">
+        <div class="var-card-bar" :style="{ background: card._color.gradient }"></div>
+        <div class="var-card-body">
+          <div class="text-[10px] font-bold uppercase tracking-widest truncate"
+               :style="{ color: card._color.text }">
+            {{ card.var_label || card.var_name }}
+          </div>
+          <div class="text-[9px] font-mono opacity-60 truncate" style="color:var(--text-secondary)">
+            {{ card.var_name }}
+          </div>
+          <div class="var-card-value font-mono" :style="{ color: card._color.text }">
+            {{ card._live_val !== null && card._live_val !== undefined ? Number(card._live_val).toFixed(4) : '—' }}
+          </div>
+        </div>
+      </div>
+
     </div>
 
     <!-- TABLAS INFERIORES -->
@@ -618,8 +658,55 @@ const ProcesoPage = {
   </div>`,
 
   setup(props) {
-    const imgError = ref(false);
+    const { ref, computed, onMounted, onUnmounted } = Vue;
+    const imgError    = ref(false);
+    const canvasCards = ref([]);   // Tarjetas personalizadas del canvas_layout
+    let _cardPollTimer = null;
+
     const fmt = (v, d = 2) => (v !== undefined && v !== null) ? parseFloat(v).toFixed(d) : '—';
+
+    // Paleta de colores — debe coincidir con VariableCanvasPage
+    const COLOR_MAP = {
+      blue:   { text: '#60a5fa', border: '#2563eb', glow: 'rgba(37,99,235,0.35)',  gradient: 'linear-gradient(90deg,#1e3a8a,#2563eb)' },
+      cyan:   { text: '#22d3ee', border: '#06b6d4', glow: 'rgba(6,182,212,0.35)',  gradient: 'linear-gradient(90deg,#164e63,#0891b2)' },
+      green:  { text: '#4ade80', border: '#16a34a', glow: 'rgba(22,163,74,0.35)',  gradient: 'linear-gradient(90deg,#14532d,#16a34a)' },
+      yellow: { text: '#fbbf24', border: '#d97706', glow: 'rgba(217,119,6,0.35)',  gradient: 'linear-gradient(90deg,#78350f,#d97706)' },
+      red:    { text: '#f87171', border: '#dc2626', glow: 'rgba(220,38,38,0.35)',  gradient: 'linear-gradient(90deg,#7f1d1d,#dc2626)' },
+      purple: { text: '#c084fc', border: '#9333ea', glow: 'rgba(147,51,234,0.35)', gradient: 'linear-gradient(90deg,#4c1d95,#9333ea)' },
+    };
+
+    // Cargar tarjetas del canvas y enriquecer con valores vivos
+    async function loadCanvasCards() {
+      try {
+        const [layoutRes, varsRes] = await Promise.all([
+          fetch('/api/canvas_layout'),
+          fetch('/api/modbus_rtu/variables/list'),
+        ]);
+        const layout = await layoutRes.json();
+        const vars   = await varsRes.json();
+        if (!Array.isArray(layout)) return;
+        // Crear mapa de valores vivos
+        const valMap = {};
+        (Array.isArray(vars) ? vars : []).forEach(v => { valMap[v.var_name] = v.current_val; });
+        // Combinar layout con valores y paleta de colores
+        canvasCards.value = layout.map(c => ({
+          ...c,
+          _live_val: valMap[c.var_name] !== undefined ? valMap[c.var_name] : c.current_val,
+          _color:    COLOR_MAP[c.color] || COLOR_MAP.blue,
+        }));
+      } catch (e) {
+        console.warn('[ProcesoPage] Error cargando canvas_layout:', e);
+      }
+    }
+
+    onMounted(() => {
+      loadCanvasCards();
+      _cardPollTimer = setInterval(loadCanvasCards, 1000);
+    });
+    onUnmounted(() => {
+      if (_cardPollTimer) clearInterval(_cardPollTimer);
+    });
+
 
     const alarmMap = computed(() => {
       const m = {};
@@ -677,7 +764,7 @@ const ProcesoPage = {
       return 'badge-gray';
     });
 
-    return { fmt, alarmCls, imgError, levelPct, activeMethodLabel, activeMethodBadgeClass };
+    return { fmt, alarmCls, imgError, levelPct, activeMethodLabel, activeMethodBadgeClass, canvasCards };
   }
 };
 
@@ -1031,7 +1118,7 @@ const PidModal = {
 // ═══════════════════════════════════════════════════════════════
 const RangosPage = {
   name: 'RangosPage',
-  props: ['alarmas', 'proc'],
+  props: ['alarmas', 'proc', 'instrumentSelection'],
   emits: ['saved', 'toast'],
   template: `
   <div class="p-4">
@@ -1078,6 +1165,16 @@ const RangosPage = {
             <!-- Modo Auto/Manual -->
             <td class="td-modo">
               <button
+                v-if="row.instrumento.includes('Coriolis_Vol_flow_Ra')"
+                disabled
+                class="btn-modo"
+                :class="!instrumentSelection.b_SW_DIL_MEDIDO_CALC ? 'btn-modo-manual' : 'btn-modo-auto'"
+                style="cursor: default"
+                title="Modo controlado desde Inicio de Prueba">
+                {{ !instrumentSelection.b_SW_DIL_MEDIDO_CALC ? '🔴 Manual' : '🟢 Auto' }}
+              </button>
+              <button
+                v-else
                 :class="['btn-modo', row.modo_manual ? 'btn-modo-manual' : 'btn-modo-auto']"
                 @click="toggleModo(row)"
                 :title="row.modo_manual ? 'Clic para volver a Automático' : 'Clic para activar Manual'">
@@ -1087,6 +1184,15 @@ const RangosPage = {
             <!-- Valor Manual -->
             <td class="td-val-man">
               <input
+                v-if="row.instrumento.includes('Coriolis_Vol_flow_Ra')"
+                class="rt-input rt-input-man"
+                type="text"
+                disabled
+                value="N/A"
+                style="opacity:0.3;cursor:not-allowed; text-align: center;"
+              />
+              <input
+                v-else
                 class="rt-input rt-input-man"
                 type="number" step="0.01"
                 :disabled="!row.modo_manual"
@@ -1143,8 +1249,8 @@ const RangosPage = {
       'NIV-AUX':                'r_nivel_aux',
       'Coriolis_Density':       'Coriolis_Density',
       'Coriolis_Temp':          'Coriolis_Temp',
-      'Coriolis_Vol_flow_Rate': 'Coriolis_Vol_flow_Rate',
-      'Coriolis_Vol_flow_Ra':   'Coriolis_Vol_flow_Rate',
+      'Coriolis_Vol_flow_Rate': 'r_caudal_dil_BM',
+      'Coriolis_Vol_flow_Ra':   'r_caudal_dil_BM',
     };
 
     // Devuelve el valor live formateado
@@ -1253,8 +1359,9 @@ const RangosPage = {
 // ═══════════════════════════════════════════════════════════════
 const InicioPruebaPage = {
   name: 'InicioPruebaPage',
-  props: ['proc'],
+  props: ['proc', 'instrumentSelection'],
   emits: ['toast'],
+
   template: `
   <div class="p-6 flex flex-col gap-6 w-full max-w-5xl mx-auto animation-fade-in overflow-y-auto h-full">
     <div class="flex items-center justify-between">
@@ -1497,12 +1604,26 @@ const InicioPruebaPage = {
           <div class="flex flex-col gap-1.5">
             <div class="flex items-center justify-between">
               <label class="text-[10px] text-text-secondary font-bold uppercase tracking-wider">Caudal de Diluente</label>
-              <span v-if="form.comboInyeccion === 1 && proc.b_SW_DIL_MEDIDO_CALC" class="text-[10px] text-accent-teal font-mono">Modo Instrumento (FIT-05)</span>
+              <span v-if="form.comboInyeccion === 1 && instrumentSelection.b_SW_DIL_MEDIDO_CALC" class="text-[10px] text-accent-teal font-mono">Modo Instrumento (FIT-05)</span>
               <span v-else-if="form.comboInyeccion === 0" class="text-[10px] text-text-secondary font-mono">Sin inyección</span>
             </div>
             <div class="relative">
-              <input v-model.number="form.caudalDiluente" :disabled="form.comboInyeccion === 0" type="number" step="0.001" :class="{'opacity-50 cursor-not-allowed bg-bg-surface': form.comboInyeccion === 0}" class="w-full bg-bg-primary border border-border rounded-lg pl-3 pr-12 py-2 text-text-primary text-sm outline-none focus:border-accent-steel transition-colors" />
+              <input v-model.number="form.caudalDiluente" :disabled="form.comboInyeccion === 0 || instrumentSelection.b_SW_DIL_MEDIDO_CALC" type="number" step="0.001" :class="{'opacity-50 cursor-not-allowed bg-bg-surface': form.comboInyeccion === 0 || instrumentSelection.b_SW_DIL_MEDIDO_CALC}" class="w-full bg-bg-primary border border-border rounded-lg pl-3 pr-12 py-2 text-text-primary text-sm outline-none focus:border-accent-steel transition-colors" />
               <span class="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-text-secondary">BBL/D</span>
+            </div>
+            
+            <!-- Nuevo selector de Flujo de Diluente -->
+            <div v-if="form.comboInyeccion === 1" class="flex gap-2 mt-2">
+              <button type="button" @click.prevent="setDiluente('MANUAL')" 
+                      class="flex-1 py-1.5 text-[11px] font-bold rounded transition-colors border"
+                      :class="!instrumentSelection.b_SW_DIL_MEDIDO_CALC ? 'bg-accent-purple border-accent-purple text-white shadow' : 'bg-bg-surface border-border text-text-secondary hover:text-text-primary'">
+                MANUAL
+              </button>
+              <button type="button" @click.prevent="setDiluente('INSTRUM')" 
+                      class="flex-1 py-1.5 text-[11px] font-bold rounded transition-colors border"
+                      :class="instrumentSelection.b_SW_DIL_MEDIDO_CALC ? 'bg-accent-teal border-accent-teal text-white shadow' : 'bg-bg-surface border-border text-text-secondary hover:text-text-primary'">
+                INSTRUMENTO
+              </button>
             </div>
           </div>
 
@@ -1525,7 +1646,7 @@ const InicioPruebaPage = {
     const showCargar = ref(false);
 
     // Opciones de combo boxes
-    const metodosProduccion = ['BM', 'BES', 'GAS LIFT', 'SURGENTE', 'PCP', 'OTRO'];
+    const metodosProduccion = ['BM', 'BES', 'GAS LIFT', 'SURGENTE', 'BCP', 'OTRO'];
     const inyeccionOpciones = ['NO', 'SI'];
 
     // Formulario de datos a cargar en el PLC
@@ -1579,6 +1700,19 @@ const InicioPruebaPage = {
       form.inyeccion = inyeccionOpciones[form.comboInyeccion] || '';
       if (form.comboInyeccion === 0) {
         form.caudalDiluente = 0.0;
+      }
+    }
+
+    async function setDiluente(tipo) {
+      const isAuto = (tipo !== 'MANUAL');
+      try {
+        await fetch('/api/instrument_selection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ b_SW_DIL_MEDIDO_CALC: isAuto })
+        });
+      } catch (e) {
+        emit('toast', 'Error de conexión', 'error');
       }
     }
 
@@ -1657,7 +1791,7 @@ const InicioPruebaPage = {
     return {
       showCargar, form,
       metodosProduccion, inyeccionOpciones,
-      onComboMetodoChange, onComboInyeccionChange,
+      onComboMetodoChange, onComboInyeccionChange, setDiluente,
       guardarDatos, iniciarPrueba, pararPrueba, abortarPrueba, vaciarDatos,
     };
   }
@@ -1706,6 +1840,10 @@ const HistoricoAlarmasPage = {
         <button @click="exportarExcel"
                 class="px-4 py-2 bg-accent-green hover:brightness-110 text-white text-xs font-bold rounded transition-all flex items-center gap-1.5">
           <span>📥</span> Descargar Excel
+        </button>
+        <button @click="borrarHistorico"
+                class="px-4 py-2 bg-red-600 hover:brightness-110 text-white text-xs font-bold rounded transition-all flex items-center gap-1.5">
+          <span>🗑️</span> Limpiar Alarmas
         </button>
       </div>
     </div>
@@ -1899,6 +2037,20 @@ const HistoricoAlarmasPage = {
       window.open(`/api/historico_alarmas/excel?${p}`, '_blank');
     }
 
+    async function borrarHistorico() {
+      if (!confirm('¿Está seguro de que desea borrar TODO el histórico de alarmas? Esta acción no se puede deshacer.')) return;
+      try {
+        const r = await fetch('/api/historico_alarmas', { method: 'DELETE' });
+        if (r.ok) {
+          cargar();
+        } else {
+          alert('Error al borrar el histórico.');
+        }
+      } catch (e) {
+        alert('Error de conexión.');
+      }
+    }
+
     const totalPaginas = computed(() => Math.max(1, Math.ceil(rows.value.length / porPagina)));
     const rowsPaginados = computed(() => {
       const s = (pagina.value - 1) * porPagina;
@@ -2023,7 +2175,7 @@ const HistoricoAlarmasPage = {
       rows, cargando, filtro, pagina, porPagina, periodos, instrumentos,
       totalPaginas, rowsPaginados, conteoNivel, fmtVal,
       rowBg, rowTxt, badgeClass, cargar, exportarExcel, setPeriodo,
-      ultimaActualizacion, nuevosPendientes,
+      ultimaActualizacion, nuevosPendientes, borrarHistorico
     };
   }
 };
@@ -2604,7 +2756,7 @@ const PropiedadesPage = {
       <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest">
         Propiedades del Gas Estándar
       </div>
-      <div class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-8 bg-bg-surface/30">
+      <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-8 bg-bg-surface/30">
         <div class="flex flex-col items-center text-center">
           <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Constante de Gas (Kj/Kg/oK)</label>
           <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.constanteGas" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
@@ -2614,6 +2766,11 @@ const PropiedadesPage = {
           <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Presión Crítica de Gas (PSIA)</label>
           <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.presionCriticaGas" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
           <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.presionCriticaGas) }}</span>
+        </div>
+         <div class="flex flex-col items-center text-center">
+          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Relación calores específicos del gas (k)</label>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.r_k_mp" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
+          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.r_k_mp) }}</span>
         </div>
       </div>
     </div>
@@ -2708,7 +2865,7 @@ const PropiedadesPage = {
       densidadRefDiluente:0.0, densidadRefCrudo:0.0, gravEspGas:0.0, presionAtm:0.0,
       constanteGas:0.0, presionCriticaGas:0.0,
       A:0.0, B:0.0, C:0.0, D:0.0, E:0.0, Z:0.0,
-      densidadGas:0.0, laminar:0.0, wedge:0.0
+      densidadGas:0.0, laminar:0.0, wedge:0.0, r_k_mp:0.0
     });
     const isEditing = ref(false);
 
@@ -3168,6 +3325,12 @@ const DaqConfigPage = {
               <th class="px-3 py-2 text-right text-text-secondary font-semibold w-28">Valor [mA]</th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-20">Estado</th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-20">Escala</th>
+              <!-- Columnas nuevas de escalamiento -->
+              <th class="px-2 py-2 text-center text-text-secondary font-semibold w-20">mA min</th>
+              <th class="px-2 py-2 text-center text-text-secondary font-semibold w-20">mA max</th>
+              <th class="px-2 py-2 text-center text-text-secondary font-semibold w-20">EU min</th>
+              <th class="px-2 py-2 text-center text-text-secondary font-semibold w-20">EU max</th>
+              <th class="px-3 py-2 text-left text-text-secondary font-semibold">Variable vinculada</th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-16">Editar</th>
             </tr>
           </thead>
@@ -3226,12 +3389,20 @@ const DaqConfigPage = {
               </td>
               <!-- Estado -->
               <td class="px-3 py-2 text-center">
-                <span v-if="!ch.enabled"
-                      class="px-2 py-0.5 text-xs font-bold rounded bg-gray-800 text-text-secondary">DESHABILITADO</span>
-                <span v-else-if="ch.open_wire"
-                      class="px-2 py-0.5 text-xs font-bold rounded bg-red-900/60 text-red-300">SIN SEÑAL</span>
-                <span v-else
-                      class="px-2 py-0.5 text-xs font-bold rounded bg-green-900/60 text-green-300">OK</span>
+                <div class="flex flex-col items-center gap-1">
+                  <span v-if="!ch.enabled"
+                        class="px-2 py-0.5 text-[10px] font-bold rounded bg-gray-800 text-text-secondary w-full max-w-[80px]">DESHABILITADO</span>
+                  <span v-else-if="ch.open_wire"
+                        class="px-2 py-0.5 text-[10px] font-bold rounded bg-red-900/60 text-red-300 w-full max-w-[80px]">SIN SEÑAL</span>
+                  <span v-else
+                        class="px-2 py-0.5 text-[10px] font-bold rounded bg-green-900/60 text-green-300 w-full max-w-[80px]">OK</span>
+                  
+                  <button @click="toggleCh(ch)"
+                          :class="ch.enabled ? 'bg-red-600 hover:bg-red-500 text-white' : 'bg-accent-green hover:bg-green-500 text-white'"
+                          class="px-2 py-0.5 text-[10px] font-bold rounded transition-all w-full max-w-[80px]">
+                    {{ ch.enabled ? 'Deshabilitar' : 'Habilitar' }}
+                  </button>
+                </div>
               </td>
               <!-- Escala -->
               <td class="px-3 py-2 text-center font-mono">
@@ -3240,6 +3411,59 @@ const DaqConfigPage = {
                          class="bg-bg-primary border border-border text-text-primary text-xs rounded px-2 py-1 w-20 outline-none focus:border-accent-blue font-mono text-center" />
                 </span>
                 <span v-else class="text-text-secondary font-mono">{{ ch.scale ?? 1000 }}</span>
+              </td>
+              <!-- mA min -->
+              <td class="px-2 py-2 text-center">
+                <span v-if="editingCh === ch.var">
+                  <input v-model.number="editForms[ch.var].ma_min" type="number" step="0.1"
+                         class="bg-bg-primary border border-border text-text-primary text-xs rounded px-1.5 py-1 w-16 outline-none focus:border-accent-blue font-mono text-center" />
+                </span>
+                <span v-else class="font-mono text-text-secondary text-xs">{{ ch.ma_min ?? 4 }} mA</span>
+              </td>
+              <!-- mA max -->
+              <td class="px-2 py-2 text-center">
+                <span v-if="editingCh === ch.var">
+                  <input v-model.number="editForms[ch.var].ma_max" type="number" step="0.1"
+                         class="bg-bg-primary border border-border text-text-primary text-xs rounded px-1.5 py-1 w-16 outline-none focus:border-accent-blue font-mono text-center" />
+                </span>
+                <span v-else class="font-mono text-text-secondary text-xs">{{ ch.ma_max ?? 20 }} mA</span>
+              </td>
+              <!-- EU min -->
+              <td class="px-2 py-2 text-center">
+                <span v-if="editingCh === ch.var">
+                  <input v-model.number="editForms[ch.var].eu_inst_min" type="number" step="any"
+                         class="bg-bg-primary border border-border text-text-primary text-xs rounded px-1.5 py-1 w-16 outline-none focus:border-accent-blue font-mono text-center" />
+                </span>
+                <span v-else class="font-mono text-accent-yellow text-xs">{{ ch.eu_inst_min ?? 0 }}</span>
+              </td>
+              <!-- EU max -->
+              <td class="px-2 py-2 text-center">
+                <span v-if="editingCh === ch.var">
+                  <input v-model.number="editForms[ch.var].eu_inst_max" type="number" step="any"
+                         class="bg-bg-primary border border-border text-text-primary text-xs rounded px-1.5 py-1 w-16 outline-none focus:border-accent-blue font-mono text-center" />
+                </span>
+                <span v-else class="font-mono text-accent-yellow text-xs">{{ ch.eu_inst_max ?? 100 }}</span>
+              </td>
+              <!-- Variable vinculada -->
+              <td class="px-3 py-2">
+                <span v-if="editingCh === ch.var">
+                  <div class="flex flex-col gap-1">
+                    <input v-model="aiPvFilter" placeholder="🔍 Filtrar..."
+                           class="bg-bg-primary border border-border text-text-primary text-xs rounded px-2 py-0.5 w-full outline-none focus:border-accent-blue" />
+                    <select v-model="editForms[ch.var].mapped_var"
+                            class="bg-bg-card border border-blue-500 text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue font-mono">
+                      <option value="">— Sin vincular —</option>
+                      <option v-for="pv in aiPvFiltered" :key="pv.var_name" :value="pv.var_name">
+                        {{ pv.var_name }} — {{ pv.label || '' }}{{ pv.tag ? ' [' + pv.tag + ']' : '' }}
+                      </option>
+                    </select>
+                  </div>
+                </span>
+                <span v-else-if="ch.mapped_var"
+                      class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-950/40 border border-blue-700 text-blue-300 text-xs font-mono">
+                  🔗 {{ ch.mapped_var }}
+                </span>
+                <span v-else class="text-text-secondary text-xs italic">Sin vincular</span>
               </td>
               <!-- Editar -->
               <td class="px-3 py-2 text-center">
@@ -3386,6 +3610,21 @@ const DaqConfigPage = {
     const toast = reactive({ show: false, ok: true, msg: '' });
     const reconnecting = ref(false);
 
+    // Variables de proceso para el selector "Variable vinculada" en canales AI
+    const aiPvList   = ref([]);   // lista completa de process vars
+    const aiPvFilter = ref('');   // filtro de texto
+    const sclMap     = ref({});   // { v_name → scl_tag }
+
+    const aiPvFiltered = computed(() => {
+      const q = aiPvFilter.value.toLowerCase();
+      return aiPvList.value.filter(p =>
+        !q ||
+        p.var_name.toLowerCase().includes(q) ||
+        (p.label || '').toLowerCase().includes(q) ||
+        (p.tag   || '').toLowerCase().includes(q)
+      );
+    });
+
     // Flag: el usuario editó connForm y no ha guardado aun
     // (variable JS simple, no necesita ser reactiva)
     let _connFormDirty = false;
@@ -3424,6 +3663,13 @@ const DaqConfigPage = {
           ma: liveCh.ma !== undefined ? liveCh.ma : null,
           open_wire: liveCh.open_wire !== undefined ? liveCh.open_wire : true,
           enabled: dbCh.enabled !== undefined ? dbCh.enabled : 1,
+          // ─ Campos de escalamiento nuevos ─
+          ma_min:      dbCh.ma_min      !== undefined ? dbCh.ma_min      : 4.0,
+          ma_max:      dbCh.ma_max      !== undefined ? dbCh.ma_max      : 20.0,
+          eu_inst_min: dbCh.eu_inst_min !== undefined ? dbCh.eu_inst_min : 0.0,
+          eu_inst_max: dbCh.eu_inst_max !== undefined ? dbCh.eu_inst_max : 100.0,
+          mapped_var:  dbCh.mapped_var  || '',
+          scl_tag:     dbCh.scl_tag     || '',
         };
       });
     });
@@ -3569,10 +3815,19 @@ const DaqConfigPage = {
 
     function startEdit(ch) {
       editingCh.value = ch.var;
+      // Auto-obtener scl_tag desde el mapa cargado, o usar el que ya tiene el canal
+      const autoSclTag = sclMap.value[ch.var] || ch.scl_tag || '';
       editForms[ch.var] = {
         description: ch.desc || '',
         modbus_addr: ch.modbus_addr,
-        scale: ch.scale || 1000,
+        scale:       ch.scale || 1000,
+        // Campos de escalamiento completo
+        ma_min:      ch.ma_min      !== undefined ? ch.ma_min      : 4.0,
+        ma_max:      ch.ma_max      !== undefined ? ch.ma_max      : 20.0,
+        eu_inst_min: ch.eu_inst_min !== undefined ? ch.eu_inst_min : 0.0,
+        eu_inst_max: ch.eu_inst_max !== undefined ? ch.eu_inst_max : 100.0,
+        mapped_var:  ch.mapped_var  || '',
+        scl_tag:     autoSclTag,
       };
     }
 
@@ -3583,17 +3838,50 @@ const DaqConfigPage = {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             channel_addr: ch.channel_addr,
-            v_name: ch.var,
-            description: f.description,
-            scale: f.scale,
-            modbus_addr: f.modbus_addr,
+            v_name:       ch.var,
+            description:  f.description,
+            scale:        f.scale,
+            modbus_addr:  f.modbus_addr,
+            enabled:      ch.enabled,
+            // Escalamiento completo
+            ma_min:       parseFloat(f.ma_min)      || 4.0,
+            ma_max:       parseFloat(f.ma_max)      || 20.0,
+            eu_inst_min:  parseFloat(f.eu_inst_min) || 0.0,
+            eu_inst_max:  parseFloat(f.eu_inst_max) || 100.0,
+            mapped_var:   f.mapped_var || null,
+            scl_tag:      f.scl_tag    || null,
           }),
         });
         if (r.ok) {
-          showToast(`✅ ${ch.var} guardado`);
+          const resJson = await r.json();
+          if (resJson.message) showToast(`ℹ️ ${resJson.message}`);
+          else showToast(`✅ ${ch.var} guardado`);
           editingCh.value = null;
           await loadDbConfig();
         } else showToast('❌ Error al guardar', false);
+      } catch (e) { showToast('❌ Error de red', false); }
+    }
+
+    async function toggleCh(ch) {
+      try {
+        const newEnabled = !ch.enabled;
+        const r = await fetch('/api/daq/config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channel_addr: ch.channel_addr,
+            v_name: ch.var,
+            description: ch.desc,
+            scale: ch.scale,
+            modbus_addr: ch.modbus_addr,
+            enabled: newEnabled
+          }),
+        });
+        if (r.ok) {
+          const resJson = await r.json();
+          if (resJson.message) showToast(`ℹ️ ${resJson.message}`);
+          else showToast(newEnabled ? `✅ ${ch.var} habilitado` : `⏸️ ${ch.var} deshabilitado`);
+          await loadDbConfig();
+        } else showToast('❌ Error al cambiar estado', false);
       } catch (e) { showToast('❌ Error de red', false); }
     }
 
@@ -3644,12 +3932,28 @@ const DaqConfigPage = {
       return '#27a766';
     }
 
+    async function loadAiProcessVars() {
+      try {
+        const r = await fetch('/api/modbus_rtu/process_vars?scope=map');
+        aiPvList.value = await r.json();
+      } catch (e) { aiPvList.value = []; }
+    }
+
+    async function loadSclMap() {
+      try {
+        const r = await fetch('/api/daq/scl_map');
+        sclMap.value = await r.json();
+      } catch (e) { sclMap.value = {}; }
+    }
+
     let liveTimer;
     onMounted(() => {
       loadLive();
       loadDbConfig();
       loadDbAoConfig();
       loadConnConfig();
+      loadAiProcessVars();
+      loadSclMap();
       liveTimer = setInterval(loadLive, 1000);
     });
     onUnmounted(() => { clearInterval(liveTimer); });
@@ -3657,7 +3961,9 @@ const DaqConfigPage = {
     return {
       live, connForm, mergedChannels, mergedAoChannels, editingCh, editForms, toast,
       reconnecting, loadLive, forceReconnect, saveConnection,
-      startEdit, saveCh, startEditAo, saveAoCh, fmt, maPercent, maColor, rebooting, rebootDaq
+      startEdit, saveCh, toggleCh, startEditAo, saveAoCh, fmt, maPercent, maColor, rebooting, rebootDaq,
+      // AI scaling & process-var selector
+      aiPvList, aiPvFilter, aiPvFiltered, sclMap,
     };
   }
 };
@@ -3717,7 +4023,7 @@ const ModbusRtuConfigPage = {
           <span class="ml-3 text-xs text-text-secondary bg-bg-primary px-1.5 py-0.5 rounded font-mono">{{ (commands[dev.id] || []).length }} cmd{{ (commands[dev.id] || []).length !== 1 ? 's' : '' }}</span>
         </div>
         <div class="flex gap-1 flex-shrink-0" @click.stop>
-          <button @click="scanDevice(dev)" :disabled="dev._scanning" class="px-2 py-0.5 text-xs bg-purple-700 hover:brightness-110 disabled:opacity-50 text-white rounded" title="Escanear combinaciones de baudrate, paridad y slave ID">{{ dev._scanning ? '🔍 Buscando...' : '🔍 Auto-detectar' }}</button>
+          
           <button @click="testDevice(dev)" :disabled="dev._testing" class="px-2 py-0.5 text-xs bg-accent-blue hover:brightness-110 disabled:opacity-50 text-white rounded">{{ dev._testing ? '⏳' : '🔌 Probar' }}</button>
           <button @click="saveDevice(dev)" class="px-2 py-0.5 text-xs bg-accent-green hover:brightness-110 text-white rounded">💾</button>
           <button @click="removeDevice(dev, idx)" class="px-2 py-0.5 text-xs bg-accent-red hover:brightness-110 text-white rounded">🗑</button>
@@ -3768,9 +4074,7 @@ const ModbusRtuConfigPage = {
           <div v-if="devStatus(dev).error" class="text-red-400">⚠ {{ devStatus(dev).error }}</div>
         </div>
         <div class="flex justify-between items-center">
-          <button @click="scanDevice(dev)" :disabled="dev._scanning" class="px-3 py-1.5 bg-purple-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold rounded flex items-center gap-1.5">
-            <span>{{ dev._scanning ? '⏳ Escaneando puerto...' : '🔍 Auto-detectar Instrumento' }}</span>
-          </button>
+          
           <button @click="saveDevice(dev)" class="px-4 py-1.5 bg-accent-green hover:brightness-110 text-white text-xs font-bold rounded">💾 Guardar Dispositivo</button>
         </div>
         <div class="border border-border rounded-xl overflow-hidden">
@@ -3907,22 +4211,82 @@ const ModbusRtuConfigPage = {
                           </div>
                         </div>
                         <div class="border border-border rounded-lg overflow-hidden">
-                          <div class="bg-bg-card px-3 py-2 text-xs font-bold text-text-primary border-b border-border">📊 Variables producidas por este comando</div>
+                          <!-- Header + controles de scope/filtro -->
+                          <div class="bg-bg-card px-3 py-2 flex items-center justify-between gap-3 border-b border-border flex-wrap">
+                            <span class="text-xs font-bold text-text-primary">📊 Variables producidas por este comando</span>
+                            <div class="flex items-center gap-2">
+                              <span class="text-xs text-text-secondary">Alcance selector:</span>
+                              <select v-model="pvScope" @change="loadProcessVars()"
+                                class="bg-bg-primary border border-border text-text-primary text-xs rounded px-2 py-1 outline-none focus:border-accent-blue">
+                                <option value="map">🗺 Solo instrumentos del mapa</option>
+                                <option value="all">🌐 Todas las variables de V</option>
+                              </select>
+                              <input v-model="pvFilter" placeholder="🔍 Filtrar…"
+                                class="bg-bg-primary border border-border text-text-primary text-xs rounded px-2 py-1 w-32 outline-none focus:border-accent-blue" />
+                            </div>
+                          </div>
                           <table class="w-full text-xs">
                             <thead>
                               <tr class="bg-bg-primary border-b border-border text-text-secondary">
-                                <th class="px-3 py-1.5 text-center w-10">Var #</th>
-                                <th class="px-3 py-1.5 text-left">Nombre (var_name en BD)</th>
+                                <th class="px-3 py-1.5 text-center w-8">Var #</th>
+                                <th class="px-3 py-1.5 text-center w-32">Tipo</th>
+                                <th class="px-3 py-1.5 text-left">Nombre / Variable de proceso</th>
                                 <th class="px-3 py-1.5 text-left">Etiqueta (descripción)</th>
                                 <th class="px-3 py-1.5 text-center w-24">Valor actual</th>
                               </tr>
                             </thead>
                             <tbody>
-                              <tr v-for="(vf, vi) in editForm.variables" :key="vi" class="border-b border-border">
-                                <td class="px-3 py-1.5 text-center font-mono text-accent-yellow">{{ vi + 1 }}</td>
-                                <td class="px-3 py-1.5"><input v-model="vf.var_name" placeholder="r_mi_variable" class="bg-bg-card border border-border text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue font-mono" /></td>
-                                <td class="px-3 py-1.5"><input v-model="vf.var_label" placeholder="Descripción de la variable" class="bg-bg-card border border-border text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue" /></td>
-                                <td class="px-3 py-1.5 text-center font-mono">
+                              <tr v-for="(vf, vi) in editForm.variables" :key="vi"
+                                  :class="vf.is_process_var ? 'border-b border-blue-800 bg-blue-950/20' : 'border-b border-border'">
+                                <!-- Var # -->
+                                <td class="px-3 py-2 text-center font-mono text-accent-yellow">{{ vi + 1 }}</td>
+                                <!-- Toggle tipo -->
+                                <td class="px-2 py-2 text-center">
+                                  <div class="flex flex-col gap-1 items-center">
+                                    <button @click="vf.is_process_var = false; vf.var_name = ''"
+                                      :class="!vf.is_process_var ? 'bg-accent-green text-white' : 'bg-bg-primary text-text-secondary border border-border'"
+                                      class="px-2 py-0.5 rounded text-xs font-bold transition-all w-full">🆕 Nueva</button>
+                                    <button @click="vf.is_process_var = true; vf.var_name = ''"
+                                      :class="vf.is_process_var ? 'bg-blue-600 text-white' : 'bg-bg-primary text-text-secondary border border-border'"
+                                      class="px-2 py-0.5 rounded text-xs font-bold transition-all w-full">🔗 Proceso</button>
+                                  </div>
+                                </td>
+                                <!-- Nombre / selector -->
+                                <td class="px-3 py-2">
+                                  <template v-if="!vf.is_process_var">
+                                    <input v-model="vf.var_name" placeholder="r_mi_variable"
+                                      class="bg-bg-card border border-border text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue font-mono" />
+                                  </template>
+                                  <template v-else>
+                                    <select v-model="vf.var_name" @change="
+                                        const sel = pvFiltered.find(p => p.var_name === vf.var_name);
+                                        if (sel) { vf.var_label = sel.label || sel.var_name; }
+                                      "
+                                      class="bg-bg-card border border-blue-500 text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue font-mono">
+                                      <option value="">— Seleccionar variable de proceso —</option>
+                                      <option v-for="pv in pvFiltered" :key="pv.var_name" :value="pv.var_name">
+                                        {{ pv.var_name }} — {{ pv.label || '' }}{{ pv.tag ? ' [' + pv.tag + ']' : '' }}
+                                      </option>
+                                    </select>
+                                    <!-- Badge de fuente actual -->
+                                    <div v-if="vf.var_name" class="mt-1 flex items-center gap-2">
+                                      <span class="text-text-secondary">Fuente actual:</span>
+                                      <span :class="pvSourceBadge(pvFiltered.find(p=>p.var_name===vf.var_name)?.source)?.cls"
+                                            class="px-2 py-0.5 rounded text-xs font-bold text-white">
+                                        {{ pvSourceBadge(pvFiltered.find(p=>p.var_name===vf.var_name)?.source)?.txt }}
+                                      </span>
+                                      <span v-if="pvFiltered.find(p=>p.var_name===vf.var_name)?.source !== 'modbus'"
+                                            class="text-yellow-400 text-xs">⚠️ Al guardar se cambiará a Modbus RTU</span>
+                                    </div>
+                                  </template>
+                                </td>
+                                <!-- Etiqueta -->
+                                <td class="px-3 py-2">
+                                  <input v-model="vf.var_label" placeholder="Descripción de la variable"
+                                    class="bg-bg-card border border-border text-text-primary text-xs rounded px-2 py-1 w-full outline-none focus:border-accent-blue" />
+                                </td>
+                                <!-- Valor actual -->
+                                <td class="px-3 py-2 text-center font-mono">
                                   <span :class="getCmdVarVal(cmd, vi) !== null ? 'text-accent-green font-bold' : 'text-text-secondary'">
                                     {{ getCmdVarVal(cmd, vi) !== null ? Number(getCmdVarVal(cmd, vi)).toFixed(4) : '—' }}
                                   </span>
@@ -3935,6 +4299,7 @@ const ModbusRtuConfigPage = {
                           <button @click="cancelEditCmd" class="px-3 py-1.5 bg-gray-700 hover:brightness-110 text-white text-xs font-bold rounded">✕ Cancelar</button>
                           <button @click="saveCmd(dev)" class="px-4 py-1.5 bg-accent-green hover:brightness-110 text-white text-xs font-bold rounded">💾 Guardar Comando</button>
                         </div>
+
                       </div>
                     </td>
                   </tr>
@@ -3964,6 +4329,10 @@ const ModbusRtuConfigPage = {
       modbus_function: 'FC 3 - Read Holding Registers (4X)',
       mb_address: 0, num_variables: 1, variables: []
     });
+    const processVarsList = ref([]);
+    const pvScope         = ref('map');   // 'map' | 'all'
+    const pvFilter        = ref('');
+    const pvConfirmDialog = reactive({ show: false, varIndex: -1, newVar: null, oldSource: '', resolve: null });
 
     const SWAP_CODES = [
       { val: 'No Change',          label: 'No Change — ABCD (Big-Endian, MSW first)' },
@@ -4012,9 +4381,29 @@ const ModbusRtuConfigPage = {
       const n = Math.max(1, editForm.num_variables);
       while (editForm.variables.length < n) {
         const i = editForm.variables.length;
-        editForm.variables.push({ var_index: i, var_name: '', var_label: `Variable ${i+1}` });
+        editForm.variables.push({ var_index: i, var_name: '', var_label: `Variable ${i+1}`, is_process_var: false });
       }
       while (editForm.variables.length > n) editForm.variables.pop();
+    }
+
+    const pvSourceBadge = (src) => {
+      const map = { modbus: { txt: 'MODBUS', cls: 'bg-blue-600' }, hart: { txt: 'HART', cls: 'bg-yellow-600' },
+                    daq: { txt: 'DAQ', cls: 'bg-green-700' }, manual: { txt: 'MANUAL', cls: 'bg-gray-600' } };
+      return map[src] || { txt: src || '?', cls: 'bg-gray-700' };
+    };
+
+    const pvFiltered = computed(() => {
+      const q = pvFilter.value.toLowerCase();
+      return processVarsList.value.filter(p =>
+        !q || p.var_name.toLowerCase().includes(q) || (p.label || '').toLowerCase().includes(q) || (p.tag || '').toLowerCase().includes(q)
+      );
+    });
+
+    async function loadProcessVars() {
+      try {
+        const r = await fetch(`/api/modbus_rtu/process_vars?scope=${pvScope.value}`);
+        processVarsList.value = await r.json();
+      } catch (e) { processVarsList.value = []; }
     }
 
     async function loadAll() {
@@ -4090,7 +4479,17 @@ const ModbusRtuConfigPage = {
       editForm.cmd_name = cmd.cmd_name || ''; editForm.enabled = cmd.enabled !== false; editForm.internal_address = cmd.internal_address || ''; editForm.poll_interval = cmd.poll_interval ?? 1; editForm.reg_count = cmd.reg_count ?? 2; editForm.swap_code = cmd.swap_code || 'No Change'; editForm.node_address = cmd.node_address ?? 1; editForm.modbus_function = cmd.modbus_function || 'FC 3 - Read Holding Registers (4X)'; editForm.mb_address = cmd.mb_address ?? 0; editForm.num_variables = cmd.num_variables ?? 1;
       const existing = (cmd.variables || []).slice();
       editForm.variables = [];
-      for (let i = 0; i < editForm.num_variables; i++) { editForm.variables.push({ var_index: i, var_name: existing[i]?.var_name || '', var_label: existing[i]?.var_label || `Variable ${i+1}` }); }
+      for (let i = 0; i < editForm.num_variables; i++) {
+        editForm.variables.push({
+          var_index: i,
+          var_name: existing[i]?.var_name || '',
+          var_label: existing[i]?.var_label || `Variable ${i+1}`,
+          is_process_var: !!(existing[i]?.is_process_var)
+        });
+      }
+      pvScope.value  = 'map';
+      pvFilter.value = '';
+      loadProcessVars();
     }
 
     function cancelEditCmd() { if (editingCmd.value) { const { devId, cmdIdx } = editingCmd.value; const cmd = (commands[devId] || [])[cmdIdx]; if (cmd && !cmd.id) commands[devId].splice(cmdIdx, 1); } editingCmd.value = null; }
@@ -4107,13 +4506,19 @@ const ModbusRtuConfigPage = {
           cmd.id = data.id;
           if (editingCmd.value) editingCmd.value.cmdId = data.id;
           const varsPayload = editForm.variables.map((v, i) => ({
-            var_index: i, var_name: v.var_name, var_label: v.var_label
+            var_index: i, var_name: v.var_name, var_label: v.var_label,
+            is_process_var: v.is_process_var ? 1 : 0
           }));
-          await fetch(`/api/modbus_rtu/commands/${data.id}/variables`, {
+          const vRes  = await fetch(`/api/modbus_rtu/commands/${data.id}/variables`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(varsPayload)
           });
-          showToast(`✅ Comando "${cmd.cmd_name}" guardado`);
+          const vData = await vRes.json();
+          if (vData.messages && vData.messages.length > 0) {
+            showToast(`ℹ️ ${vData.messages.join(' | ')}`);
+          } else {
+            showToast(`✅ Comando "${cmd.cmd_name}" guardado`);
+          }
           editingCmd.value = null;
           await loadCommands(devId);
         } else {
@@ -4193,6 +4598,7 @@ const ModbusRtuConfigPage = {
     let pollTimer;
     onMounted(() => {
       loadAll();
+      loadProcessVars();
       pollTimer = setInterval(async () => {
         await loadStatuses();
         await loadLiveVals();
@@ -4203,7 +4609,9 @@ const ModbusRtuConfigPage = {
     return {
       devices, commands, statuses, liveVals, statusSummary, lastUpdate, toast,
       editingCmd, editForm, SWAP_CODES, MB_FUNCTIONS,
+      processVarsList, pvScope, pvFilter, pvFiltered, pvConfirmDialog,
       devStatus, cmdLive, fcShort, swapShort, varLabel, isEditingCmd, syncVarForms, getCmdVarVal,
+      pvSourceBadge, loadProcessVars,
       loadAll, addDevice, saveDevice, removeDevice, testDevice, scanDevice,
       addCmd, startEditCmd, cancelEditCmd, saveCmd, deleteCmd, pollCmd
     };
@@ -4556,6 +4964,15 @@ const HartConfigPage = {
         pv4lbl: 'T [°F]',
         injects: 'r_LIT_001 ← PV1'
       },
+      CORTE_AGUA: {
+        label: 'Corte de Agua (WC)',
+        badgeCls: 'bg-teal-900/70 text-teal-300 border border-teal-700',
+        pv1lbl: '% → r_WC',
+        pv2lbl: 'EU',
+        pv3lbl: 'EU',
+        pv4lbl: 'EU',
+        injects: 'r_WC ← PV1'
+      },
       NONE: {
         label: 'Sin asignar',
         badgeCls: 'bg-gray-700 text-text-secondary',
@@ -4649,7 +5066,9 @@ const HartConfigPage = {
           }),
         });
         if (r.ok) {
-          showToast(`✅ ${ch.instrument_type} → HART Device ${f.hart_device_index} (reg ${1300 + f.hart_device_index * 10})`);
+          const resJson = await r.json();
+          if (resJson.message) showToast(`ℹ️ ${resJson.message}`);
+          else showToast(`✅ ${ch.instrument_type} → HART Device ${f.hart_device_index} (reg ${1300 + f.hart_device_index * 10})`);
           editingCh.value = null;
           await loadDbConfig();
           await loadLive();
@@ -4692,7 +5111,7 @@ const HartConfigPage = {
       : '—';
 
     let liveTimer;
-    onMounted(() => { loadConfig(); loadDbConfig(); loadLive(); liveTimer = setInterval(loadLive, 5000); });
+    onMounted(() => { loadConfig(); loadDbConfig(); loadLive(); liveTimer = setInterval(loadLive, 1500); });
     onUnmounted(() => { clearInterval(liveTimer); });
 
     return {
@@ -4742,15 +5161,15 @@ const CalibracionPage = {
             <input class="calib-input" type="number" step="0.01" v-model.number="form.r_h_wedge_gas" />
           </div>
           <div class="calib-row">
-            <span class="calib-label">K</span>
-            <input class="calib-input" type="number" step="0.0001" v-model.number="form.r_k_mp" />
+            <span class="calib-label">Factor de Calibración</span>
+            <span class="calib-readonly">{{ fmtC(data.r_k_mp, 4) }}</span>
           </div>
 
           <div class="calib-divider"></div>
 
           <div class="calib-row">
             <span class="calib-label">DP (inH₂O)</span>
-            <span class="calib-readonly">{{ fmtC(data.r_DP_gas_PK, 3) }}</span>
+            <span class="calib-readonly">{{ fmtC(data.r_DP_gas, 2) }}</span>
           </div>
           <div class="calib-row">
             <span class="calib-label">β (Beta)</span>
@@ -4861,7 +5280,7 @@ const CalibracionPage = {
     const { ref, reactive, onMounted, onUnmounted } = Vue;
 
     const data = reactive({  // solo-lectura (devueltos por el GET)
-      r_DP_gas_PK: 0, r_Beta_mp: 0, r_Ao_cd: 0, r_Y1: 0,
+      r_DP_gas: 0, r_Beta_mp: 0, r_Ao_cd: 0, r_Y1: 0, r_k_mp: 0,
       r_PDT_02: 0, r_RE_W: 0, r_Qb_Liquido_W: 0,
       r_PDT_03: 0, r_PDT_01: 0, r_RE_L: 0, r_Qb_Liquido_L: 0,
     });
@@ -5374,6 +5793,657 @@ const ConfigInstrument3Page = {
   }
 };
 
+// ═══════════════════════════════════════════════════════════════
+// MONITOR DE VARIABLES — Canvas sobre imagen P&ID
+// ═══════════════════════════════════════════════════════════════
+const VariableCanvasPage = {
+  name: 'VariableCanvasPage',
+  props: ['proc', 'pid_p', 'pid_n', 'alarmas', 'lazos', 'instrumentSelection'],
+  emits: ['open-pid'],
+  template: `
+  <div class="flex h-full overflow-hidden" style="background:var(--bg-primary)">
+
+    <!-- ═══ PANEL IZQUIERDO: Selector de Variables ═══ -->
+    <div class="flex flex-col gap-4 p-4 border-r border-border flex-shrink-0 overflow-y-auto"
+         style="width:272px;background:var(--bg-surface)">
+
+      <!-- Título -->
+      <div class="flex items-center gap-2 pb-2 border-b border-border">
+        <span class="text-base">📊</span>
+        <h2 class="text-sm font-bold text-text-primary uppercase tracking-wider">Monitor de Variables</h2>
+      </div>
+
+      <!-- Indicador de modo -->
+      <div class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-[10px] font-semibold"
+           style="background:rgba(37,99,235,0.12);border:1px solid rgba(37,99,235,0.25);color:#60a5fa">
+        🖼️ Lienzo: Imagen P&ID activa
+      </div>
+
+      <!-- Selector de variable (Modbus + DAQ + HART) -->
+      <div class="flex flex-col gap-1.5">
+        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Fuente / Variable</label>
+        <select v-model="form.var_name"
+                class="w-full rounded-lg px-3 py-2 text-xs font-mono outline-none border transition-all"
+                style="background:var(--bg-card);border-color:var(--border);color:var(--text-primary)">
+          <option value="">— Selecciona una variable —</option>
+          <!-- Grupo Modbus RTU -->
+          <optgroup label="📡 Modbus RTU" v-if="varsBySource.modbus.length > 0">
+            <option v-for="v in varsBySource.modbus" :key="v.var_name" :value="v.var_name">
+              {{ v.var_name }}{{ v.var_label ? ' — ' + v.var_label : '' }}
+            </option>
+          </optgroup>
+          <!-- Grupo DAQ -->
+          <optgroup label="🔌 DAQ" v-if="varsBySource.daq.length > 0">
+            <option v-for="v in varsBySource.daq" :key="v.var_name" :value="v.var_name">
+              {{ v.var_name }}{{ v.var_label ? ' — ' + v.var_label : '' }}
+            </option>
+          </optgroup>
+          <!-- Grupo HART -->
+          <optgroup label="📶 HART" v-if="varsBySource.hart.length > 0">
+            <option v-for="v in varsBySource.hart" :key="v.var_name" :value="v.var_name">
+              {{ v.var_name }}{{ v.var_label ? ' — ' + v.var_label : '' }}
+            </option>
+          </optgroup>
+        </select>
+        <div v-if="form.var_name" class="flex items-center gap-1.5">
+          <span class="text-[9px] px-1.5 py-0.5 rounded font-bold uppercase"
+                :style="sourceBadgeStyle(selectedVarSource)">
+            {{ selectedVarSource }}
+          </span>
+          <span class="text-[10px] text-accent-green font-mono">
+            Valor: {{ getLiveVal(form.var_name) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Etiqueta -->
+      <div class="flex flex-col gap-1.5">
+        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Etiqueta (descripción)</label>
+        <input v-model="form.label"
+               placeholder="Ej: Caudal Gas"
+               class="w-full rounded-lg px-3 py-2 text-xs outline-none border transition-all"
+               style="background:var(--bg-card);border-color:var(--border);color:var(--text-primary)"
+               @keyup.enter="addCard" />
+      </div>
+
+      <!-- Selector de color -->
+      <div class="flex flex-col gap-1.5">
+        <label class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">Color de tarjeta</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button v-for="c in colorOptions" :key="c.val"
+                  @click="form.color = c.val"
+                  :title="c.label"
+                  class="h-7 rounded-lg border-2 transition-all duration-150 flex items-center justify-center text-[10px] font-bold"
+                  :style="{ background: c.bg, borderColor: form.color === c.val ? '#fff' : 'transparent', boxShadow: form.color === c.val ? '0 0 8px ' + c.bg : 'none' }">
+            {{ form.color === c.val ? '✓' : '' }}
+          </button>
+        </div>
+        <div class="text-[10px] text-text-secondary text-center">
+          Seleccionado: <span class="font-bold" :style="{ color: colorOptions.find(c=>c.val===form.color)?.text }">{{ colorOptions.find(c=>c.val===form.color)?.label }}</span>
+        </div>
+      </div>
+
+      <!-- Botón Agregar -->
+      <button @click="addCard"
+              :disabled="!form.var_name"
+              class="w-full py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest transition-all duration-200 flex items-center justify-center gap-2"
+              :style="form.var_name
+                ? 'background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;box-shadow:0 4px 15px rgba(37,99,235,0.4)'
+                : 'background:var(--bg-card);color:var(--text-secondary);cursor:not-allowed'">
+        ＋ Agregar al P&ID
+      </button>
+
+      <!-- Separador: variables disponibles agrupadas por fuente -->
+      <div class="border-t border-border pt-3 flex flex-col gap-1">
+        <div class="text-[10px] font-bold text-text-secondary uppercase tracking-widest mb-1">Variables Disponibles</div>
+        <div v-if="availableVars.length === 0" class="text-[10px] text-text-secondary italic">Sin variables configuradas</div>
+        <div v-else class="flex flex-col gap-0.5 max-h-52 overflow-y-auto pr-1">
+
+          <!-- Sub-grupo Modbus -->
+          <template v-if="varsBySource.modbus.length > 0">
+            <div class="text-[8px] font-bold uppercase tracking-widest px-1 pt-1 pb-0.5"
+                 style="color:#60a5fa">📡 Modbus RTU</div>
+            <div v-for="v in varsBySource.modbus" :key="v.var_name"
+                 class="flex items-center justify-between px-2 py-0.5 rounded text-[10px] cursor-pointer hover:bg-white/5 transition-colors"
+                 @click="form.var_name = v.var_name; form.label = v.var_label || ''">
+              <span class="font-mono text-accent-blue truncate" style="max-width:145px">{{ v.var_name }}</span>
+              <span class="font-bold" :class="v.current_val !== null ? 'text-accent-green' : 'text-text-secondary'">
+                {{ v.current_val !== null ? Number(v.current_val).toFixed(3) : '—' }}
+              </span>
+            </div>
+          </template>
+
+          <!-- Sub-grupo DAQ -->
+          <template v-if="varsBySource.daq.length > 0">
+            <div class="text-[8px] font-bold uppercase tracking-widest px-1 pt-2 pb-0.5"
+                 style="color:#34d399">🔌 DAQ</div>
+            <div v-for="v in varsBySource.daq" :key="v.var_name"
+                 class="flex items-center justify-between px-2 py-0.5 rounded text-[10px] cursor-pointer hover:bg-white/5 transition-colors"
+                 @click="form.var_name = v.var_name; form.label = v.var_label || ''">
+              <span class="font-mono truncate" style="max-width:145px;color:#34d399">{{ v.var_name }}</span>
+              <span class="font-bold" :class="v.current_val !== null ? 'text-accent-green' : 'text-text-secondary'">
+                {{ v.current_val !== null ? Number(v.current_val).toFixed(3) : '—' }}
+              </span>
+            </div>
+          </template>
+
+          <!-- Sub-grupo HART -->
+          <template v-if="varsBySource.hart.length > 0">
+            <div class="text-[8px] font-bold uppercase tracking-widest px-1 pt-2 pb-0.5"
+                 style="color:#f59e0b">📶 HART</div>
+            <div v-for="v in varsBySource.hart" :key="v.var_name"
+                 class="flex items-center justify-between px-2 py-0.5 rounded text-[10px] cursor-pointer hover:bg-white/5 transition-colors"
+                 @click="form.var_name = v.var_name; form.label = v.var_label || ''">
+              <span class="font-mono truncate" style="max-width:145px;color:#f59e0b">{{ v.var_name }}</span>
+              <span class="font-bold" :class="v.current_val !== null ? 'text-accent-green' : 'text-text-secondary'">
+                {{ v.current_val !== null ? Number(v.current_val).toFixed(3) : '—' }}
+              </span>
+            </div>
+          </template>
+
+        </div>
+      </div>
+
+      <!-- Tarjetas activas -->
+      <div v-if="cards.length > 0" class="border-t border-border pt-3 flex flex-col gap-1">
+        <div class="flex items-center justify-between mb-1">
+          <div class="text-[10px] font-bold text-text-secondary uppercase tracking-widest">En el P&ID</div>
+          <button @click="clearCanvas"
+                  class="text-[9px] px-2 py-0.5 rounded font-bold"
+                  style="background:rgba(239,68,68,0.15);color:#ef4444;border:1px solid rgba(239,68,68,0.2)">
+            🗑 Limpiar
+          </button>
+        </div>
+        <div v-for="card in cards" :key="card._uid"
+             class="flex items-center gap-2 px-2 py-1 rounded text-[10px] group"
+             style="background:var(--bg-card)">
+          <div class="w-2 h-2 rounded-full flex-shrink-0" :style="{ background: getCardColor(card.color).border }"></div>
+          <span class="flex-1 truncate font-mono" style="color:var(--text-primary)">{{ card.label || card.var_name }}</span>
+          <span class="font-bold text-accent-green">{{ card._live_val !== null ? Number(card._live_val).toFixed(3) : '—' }}</span>
+          <button @click="removeCard(card)"
+                  class="opacity-0 group-hover:opacity-100 transition-opacity text-[9px] w-4 h-4 flex items-center justify-center rounded-full"
+                  style="background:rgba(239,68,68,0.2);color:#ef4444">✕</button>
+        </div>
+      </div>
+
+      <!-- Estado guardado -->
+      <div v-if="saveStatus" class="text-[10px] text-center py-1 px-2 rounded"
+           :class="saveStatus === 'guardado' ? 'text-accent-green bg-accent-green/10' : 'text-accent-yellow bg-accent-yellow/10'">
+        {{ saveStatus === 'guardado' ? '✓ Layout guardado en BD' : '⏳ Guardando...' }}
+      </div>
+
+      <!-- Polling indicator -->
+      <div class="flex items-center gap-1.5 text-[9px] text-text-secondary mt-auto pt-2 border-t border-border">
+        <div class="w-1.5 h-1.5 rounded-full animate-pulse"
+             :style="polling ? 'background:var(--accent-green)' : 'background:#6b7280'"></div>
+        Actualización: cada 2 s
+      </div>
+    </div>
+
+    <!-- ═══ PANEL DERECHO: P&ID con tarjetas arrastrables encima ═══ -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+
+      <!-- Barra de información -->
+      <div class="flex items-center justify-between px-4 py-1.5 border-b border-border flex-shrink-0"
+           style="background:var(--bg-surface)">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold text-text-primary">🖼️ Imagen P&ID — Editor de posiciones</span>
+          <span class="text-[10px] px-2 py-0.5 rounded-full font-mono"
+                style="background:var(--bg-card);color:var(--text-secondary)">
+            {{ cards.length }} tarjeta{{ cards.length !== 1 ? 's' : '' }} personalizada{{ cards.length !== 1 ? 's' : '' }}
+          </span>
+        </div>
+        <span class="text-[10px] text-text-secondary italic">
+          Arrastra las tarjetas para posicionarlas — se guardan automáticamente
+        </span>
+      </div>
+
+      <!-- ══ El P&ID como lienzo ══ -->
+      <div ref="canvasRef"
+           class="pid-wrap flex-1"
+           style="position:relative;overflow:hidden">
+
+        <!-- Imagen P&ID de fondo -->
+        <img src="/static/img/pid_fondos.png" class="pid-bg-img" alt="P&ID Diagrama"
+             @error="imgError=true" v-show="!imgError"/>
+        <div v-if="imgError" class="pid-no-img">
+          📁 Imagen P&ID no encontrada.<br/>
+          <code>static/img/pid_fondos.png</code>
+        </div>
+
+        <!-- ── OVERLAY NIVEL SEPARADOR (mismo que ProcesoPage) ── -->
+        <div class="tank-overlay">
+          <svg width="100%" height="100%" viewBox="0 0 100 100"
+               preserveAspectRatio="none" style="position:absolute;inset:0;">
+            <rect x="0" y="0" width="100" height="100" fill="rgba(10,18,30,0.45)" rx="8"/>
+            <rect x="0" :y="100 - levelPct" width="100" :height="levelPct" fill="rgba(140,90,20,0.75)"/>
+            <rect x="0" :y="100 - Math.min(levelPct, 15)" width="100" :height="Math.min(levelPct, 15)" fill="rgba(20,60,100,0.7)"/>
+            <line x1="0" :y1="100-levelPct" x2="100" :y2="100-levelPct"
+                  stroke="rgba(80,200,255,0.6)" stroke-width="1.5"
+                  v-if="levelPct > 2 && levelPct < 98"/>
+            <rect x="0" y="0" width="12" height="100" fill="rgba(255,255,255,0.04)"/>
+          </svg>
+          <div class="tank-scale"><span>100</span><span>50</span><span>0</span></div>
+        </div>
+
+        <!-- ── TAGS EXISTENTES (fijos, mismos que ProcesoPage) ── -->
+        <div class="pid-tag li-tag" :class="alarmCls(instrumentSelection?.b_PID_POSIC_SW ? 'r_nivel_aux' : 'r_LIT_001')">
+          <div class="pt-name">{{ instrumentSelection?.b_PID_POSIC_SW ? 'LIT-01-Aux' : 'LIT-01' }}</div>
+          <div class="pt-val">{{ fmt(instrumentSelection?.b_PID_POSIC_SW ? proc.r_nivel_aux : proc.r_LIT_001, 1) }}<span class="pt-unit"> %</span></div>
+          <div class="li-bar-wrap"><div class="li-bar-fill" :style="{width: Math.min(100,Math.max(0,(instrumentSelection?.b_PID_POSIC_SW ? proc.r_nivel_aux : proc.r_LIT_001)||0))+'%'}"></div></div>
+        </div>
+
+        <div class="pid-tag-group top-row">
+          <div class="pid-tag" :class="alarmCls('r_Q_gas_STD')">
+            <div class="pt-name">FIT-03</div>
+            <div class="pt-val">{{ fmt(proc.r_Q_gas_STD,2) }}<span class="pt-unit"> MSCFD</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_P_Gas')">
+            <div class="pt-name">PIT-01</div>
+            <div class="pt-val">{{ fmt(proc.r_P_Gas,2) }}<span class="pt-unit"> PSIG</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_T_Gas')">
+            <div class="pt-name">TIT-02</div>
+            <div class="pt-val">{{ fmt(proc.r_T_Gas,1) }}<span class="pt-unit"> °C</span></div>
+          </div>
+        </div>
+
+        <div class="pid-tag-group bot-row">
+          <div class="pid-tag" :class="alarmCls('PDI_01')">
+            <div class="pt-name">Laminar A</div>
+            <div class="pt-val">{{ fmt(proc.PDI_01,2) }}<span class="pt-unit"> inH2O</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_PDT_02')">
+            <div class="pt-name">Wedge</div>
+            <div class="pt-val">{{ fmt(proc.r_PDT_02,2) }}<span class="pt-unit"> inH2O</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_T_Oil_C')">
+            <div class="pt-name">TIT-01</div>
+            <div class="pt-val">{{ fmt(proc.r_T_Oil_C,2) }}<span class="pt-unit"> °C</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_WC')">
+            <div class="pt-name">WC</div>
+            <div class="pt-val">{{ fmt(proc.r_WC,1) }}<span class="pt-unit"> %</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_v_oil_medida')">
+            <div class="pt-name">VIT-01</div>
+            <div class="pt-val">{{ fmt(proc.r_v_oil_medida,1) }}<span class="pt-unit"> CP</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('r_GVoidF')">
+            <div class="pt-name">A %GAS-01</div>
+            <div class="pt-val">{{ fmt(proc.r_GVoidF,1) }}<span class="pt-unit"> %</span></div>
+          </div>
+        </div>
+
+        <div class="pid-tag-group" style="left: 35%; top: 75%;">
+          <div class="pid-tag" :class="alarmCls('Coriolis_Density')">
+            <div class="pt-name">Densidad</div>
+            <div class="pt-val">{{ fmt(proc.Coriolis_Density, 3) }}<span class="pt-unit"> gr/cm³</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('Coriolis_Temp')">
+            <div class="pt-name">Temperatura</div>
+            <div class="pt-val">{{ fmt(proc.Coriolis_Temp, 2) }}<span class="pt-unit"> °F</span></div>
+          </div>
+          <div class="pid-tag" :class="alarmCls('Coriolis_Vol_flow_Rate')">
+            <div class="pt-name">Caudal</div>
+            <div class="pt-val">{{ fmt(proc.r_caudal_dil_BM, 2) }}<span class="pt-unit"> BB/D</span></div>
+          </div>
+        </div>
+
+        <!-- PIC-01 / PCV-01 -->
+        <div class="pid-valve-block pcv-pos">
+          <div class="pvb-row">
+            <span class="pvb-tag-lbl">PIC-01</span>
+            <button class="pvb-mode" :class="pid_p.modo==='Manual'?'manual':'auto'"
+              @click="$emit('open-pid','PIC-01')">{{ pid_p.modo }}</button>
+          </div>
+          <div class="pvb-cv-row">PCV-01&nbsp;<span class="pvb-cv">{{ fmt(pid_p.CV,1) }}%</span></div>
+        </div>
+
+        <!-- LIC-01 / LCV-01 -->
+        <div class="pid-valve-block lcv-pos">
+          <div class="pvb-row">
+            <span class="pvb-tag-lbl">LIC-01</span>
+            <button class="pvb-mode" :class="pid_n.modo==='Manual'?'manual':'auto'"
+              @click="$emit('open-pid','LIC-01')">{{ pid_n.modo }}</button>
+          </div>
+          <div class="pvb-cv-row">LCV-01&nbsp;<span class="pvb-cv">{{ fmt(pid_n.CV,1) }}%</span></div>
+        </div>
+
+        <!-- ══ TARJETAS PERSONALIZADAS ARRASTRABLES ══ -->
+        <!--
+          Implementación Drag & Drop personalizada (sin bibliotecas):
+            mousedown → captura posición inicial del cursor en la tarjeta
+            mousemove (window) → calcula nueva posición clampeada dentro del pid-wrap
+            mouseup  (window) → suelta la tarjeta y guarda el layout en BD
+        -->
+        <div v-for="card in cards"
+             :key="card._uid"
+             :data-uid="card._uid"
+             class="var-card absolute select-none"
+             :style="{
+               left:        card.pos_x + 'px',
+               top:         card.pos_y + 'px',
+               borderColor: getCardColor(card.color).border,
+               boxShadow:   card._dragging
+                 ? '0 16px 40px rgba(0,0,0,0.6), 0 0 20px ' + getCardColor(card.color).glow
+                 : '0 4px 16px rgba(0,0,0,0.4), 0 0 8px '   + getCardColor(card.color).glow,
+               zIndex:      card._dragging ? 1000 : 50,
+               transform:   card._dragging ? 'scale(1.05)' : 'scale(1)',
+               cursor:      card._dragging ? 'grabbing' : 'grab',
+               transition:  card._dragging ? 'box-shadow 0.1s, transform 0.1s' : 'box-shadow 0.2s, transform 0.2s',
+             }"
+             @mousedown.stop="startDrag($event, card)">
+
+          <!-- Barra de color -->
+          <div class="var-card-bar" :style="{ background: getCardColor(card.color).gradient }"></div>
+
+          <!-- Contenido -->
+          <div class="var-card-body">
+            <div class="flex items-start justify-between gap-1 mb-1">
+              <div class="flex-1 min-w-0">
+                <div class="text-[10px] font-bold uppercase tracking-widest truncate"
+                     :style="{ color: getCardColor(card.color).text }">
+                  {{ card.label || card.var_name }}
+                </div>
+                <div class="text-[9px] font-mono opacity-60 truncate" style="color:var(--text-secondary)">
+                  {{ card.var_name }}
+                </div>
+              </div>
+              <!-- Botón X eliminar -->
+              <button @click.stop="removeCard(card)"
+                      class="flex-shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold opacity-50 hover:opacity-100 transition-opacity"
+                      style="background:rgba(239,68,68,0.25);color:#ef4444"
+                      title="Eliminar">✕</button>
+            </div>
+            <!-- Valor en tiempo real -->
+            <div class="var-card-value font-mono" :style="{ color: getCardColor(card.color).text }">
+              {{ formatVal(card._live_val) }}
+            </div>
+            <!-- Timestamp -->
+            <div class="text-[8px] opacity-40 mt-1" style="color:var(--text-secondary)">
+              ↺ {{ card._ts || '--:--:--' }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Mensaje sin tarjetas -->
+        <transition name="fade">
+          <div v-if="cards.length === 0"
+               class="absolute bottom-4 right-4 flex items-center gap-2 px-3 py-2 rounded-lg pointer-events-none select-none"
+               style="background:rgba(0,0,0,0.5);border:1px solid rgba(255,255,255,0.08)">
+            <span class="text-sm opacity-40">📌</span>
+            <span class="text-[10px] opacity-40" style="color:var(--text-secondary)">
+              Selecciona una variable y presiona «Agregar al P&amp;ID»
+            </span>
+          </div>
+        </transition>
+
+      </div><!-- /pid-wrap -->
+    </div><!-- /panel derecho -->
+  </div>`,
+
+  setup(props) {
+    const { ref, computed, reactive, onMounted, onUnmounted } = Vue;
+
+    // ─── Estado ────────────────────────────────────────────────
+    const canvasRef     = ref(null);
+    const availableVars = ref([]);
+    const cards         = ref([]);
+    const imgError      = ref(false);
+    const polling       = ref(false);
+    const saveStatus    = ref('');
+    let   _uid_counter  = 0;
+    let   _pollTimer    = null;
+
+    // Formulario
+    const form = reactive({ var_name: '', label: '', color: 'blue' });
+
+    // Paleta de colores
+    const colorOptions = [
+      { val: 'blue',   label: 'Azul',    bg: '#1d4ed8', text: '#60a5fa', border: '#2563eb', glow: 'rgba(37,99,235,0.4)',  gradient: 'linear-gradient(90deg,#1e3a8a,#2563eb)' },
+      { val: 'cyan',   label: 'Cyan',    bg: '#0e7490', text: '#22d3ee', border: '#06b6d4', glow: 'rgba(6,182,212,0.4)',  gradient: 'linear-gradient(90deg,#164e63,#0891b2)' },
+      { val: 'green',  label: 'Verde',   bg: '#15803d', text: '#4ade80', border: '#16a34a', glow: 'rgba(22,163,74,0.4)',  gradient: 'linear-gradient(90deg,#14532d,#16a34a)' },
+      { val: 'yellow', label: 'Ámbar',   bg: '#b45309', text: '#fbbf24', border: '#d97706', glow: 'rgba(217,119,6,0.4)',  gradient: 'linear-gradient(90deg,#78350f,#d97706)' },
+      { val: 'red',    label: 'Rojo',    bg: '#b91c1c', text: '#f87171', border: '#dc2626', glow: 'rgba(220,38,38,0.4)',  gradient: 'linear-gradient(90deg,#7f1d1d,#dc2626)' },
+      { val: 'purple', label: 'Púrpura', bg: '#7c3aed', text: '#c084fc', border: '#9333ea', glow: 'rgba(147,51,234,0.4)', gradient: 'linear-gradient(90deg,#4c1d95,#9333ea)' },
+    ];
+
+    // ─── Alarmas (igual que ProcesoPage) ────────────────────────
+    const fmt = (v, d = 2) => (v !== undefined && v !== null) ? parseFloat(v).toFixed(d) : '—';
+
+    const alarmMap = computed(() => {
+      const m = {};
+      (props.alarmas || []).forEach(a => { m[a.instrumento] = a; });
+      return m;
+    });
+
+    function alarmCls(key) {
+      const tagMap = {
+        r_Q_gas_STD:'FI-03', r_P_Gas:'PI-01', r_T_Oil_C:'TI-01', r_LIT_001:'LI-01',
+        r_nivel_aux:'NIV-AUX', PDI_01:'PDI-01', r_PDT_02:'PDI-02', r_P_Oil:'PI-02',
+        r_T_Gas:'TI-02', r_GVoidF:'GAS-01', r_v_oil_medida:'VI-01', r_WC:'WC',
+        Coriolis_Density:'Coriolis_Density', Coriolis_Temp:'Coriolis_Temp',
+        Coriolis_Vol_flow_Rate:'Coriolis_Vol_flow_Rate',
+      };
+      const tag = tagMap[key] || key;
+      const cfg = alarmMap.value[tag] || null;
+      if (!cfg || !props.proc) return '';
+      return alarmClass(props.proc[key], cfg);
+    }
+
+    const activeLevel = computed(() => {
+      const isAux = props.instrumentSelection?.b_PID_POSIC_SW;
+      return parseFloat(isAux ? props.proc?.r_nivel_aux : props.proc?.r_LIT_001) || 0;
+    });
+    const levelPct = computed(() => Math.min(100, Math.max(0, activeLevel.value)));
+
+    // ─── Helpers tarjetas ────────────────────────────────────────
+    function getCardColor(colorVal) {
+      return colorOptions.find(c => c.val === colorVal) || colorOptions[0];
+    }
+    function formatVal(val) {
+      if (val === null || val === undefined) return '—';
+      const n = parseFloat(val);
+      return isNaN(n) ? String(val) : (Number.isInteger(n) ? n.toString() : n.toFixed(4));
+    }
+    function getLiveVal(varName) {
+      const found = availableVars.value.find(v => v.var_name === varName);
+      return found && found.current_val !== null ? Number(found.current_val).toFixed(4) : '—';
+    }
+
+    // ─── Agrupación por fuente (modbus / daq / hart) ──────────────
+    const varsBySource = computed(() => ({
+      modbus: availableVars.value.filter(v => v.source === 'modbus' || !v.source),
+      daq:    availableVars.value.filter(v => v.source === 'daq'),
+      hart:   availableVars.value.filter(v => v.source === 'hart'),
+    }));
+
+    // Fuente de la variable seleccionada actualmente en el formulario
+    const selectedVarSource = computed(() => {
+      if (!form.var_name) return '';
+      const found = availableVars.value.find(v => v.var_name === form.var_name);
+      return found ? (found.source || 'modbus') : 'modbus';
+    });
+
+    // Estilo del badge de fuente (color por tipo)
+    const SOURCE_BADGE = {
+      modbus: 'background:rgba(37,99,235,0.2);color:#60a5fa;border:1px solid rgba(37,99,235,0.35)',
+      daq:    'background:rgba(52,211,153,0.2);color:#34d399;border:1px solid rgba(52,211,153,0.35)',
+      hart:   'background:rgba(245,158,11,0.2);color:#f59e0b;border:1px solid rgba(245,158,11,0.35)',
+    };
+    function sourceBadgeStyle(src) {
+      return SOURCE_BADGE[src] || SOURCE_BADGE.modbus;
+    }
+
+    // ─── Cargar variables Modbus disponibles ────────────────────
+    async function loadAvailableVars() {
+      try {
+        const res  = await fetch('/api/modbus_rtu/variables/list');
+        const data = await res.json();
+        availableVars.value = Array.isArray(data) ? data : [];
+        // Actualizar valores vivos en tarjetas activas
+        const now = new Date().toLocaleTimeString('es-VE');
+        for (const card of cards.value) {
+          const found = availableVars.value.find(v => v.var_name === card.var_name);
+          if (found) { card._live_val = found.current_val; card._ts = now; }
+        }
+      } catch (e) { /* silencioso */ }
+    }
+
+    // ─── Cargar layout guardado ──────────────────────────────────
+    async function loadLayout() {
+      try {
+        const res  = await fetch('/api/canvas_layout');
+        const data = await res.json();
+        if (!Array.isArray(data)) return;
+        const now = new Date().toLocaleTimeString('es-VE');
+        cards.value = data.map(c => ({
+          _uid:      ++_uid_counter,
+          var_name:  c.var_name,
+          label:     c.var_label || c.var_name,
+          color:     c.color || 'blue',
+          pos_x:     c.pos_x || 20,
+          pos_y:     c.pos_y || 20,
+          _live_val: c.current_val,
+          _ts:       c.current_val !== null ? now : null,
+          _dragging: false,
+        }));
+      } catch (e) { /* silencioso */ }
+    }
+
+    // ─── Guardar layout (con debounce) ──────────────────────────
+    let _saveDebounce = null;
+    function saveLayout() {
+      clearTimeout(_saveDebounce);
+      saveStatus.value = 'guardando';
+      _saveDebounce = setTimeout(async () => {
+        try {
+          const payload = cards.value.map(c => ({
+            var_name:  c.var_name,
+            var_label: c.label,
+            color:     c.color,
+            pos_x:     Math.round(c.pos_x),
+            pos_y:     Math.round(c.pos_y),
+          }));
+          await fetch('/api/canvas_layout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          saveStatus.value = 'guardado';
+          setTimeout(() => { saveStatus.value = ''; }, 2500);
+        } catch (e) { saveStatus.value = ''; }
+      }, 600);
+    }
+
+    // ─── Agregar tarjeta ────────────────────────────────────────
+    function addCard() {
+      if (!form.var_name) return;
+      const offset = cards.value.length * 22;
+      cards.value.push({
+        _uid:      ++_uid_counter,
+        var_name:  form.var_name,
+        label:     form.label || form.var_name,
+        color:     form.color,
+        pos_x:     Math.min(30 + offset, 500),
+        pos_y:     Math.min(30 + offset, 300),
+        _live_val: null,
+        _ts:       null,
+        _dragging: false,
+      });
+      form.var_name = '';
+      form.label    = '';
+      saveLayout();
+    }
+
+    function removeCard(card) {
+      cards.value = cards.value.filter(c => c._uid !== card._uid);
+      saveLayout();
+    }
+
+    function clearCanvas() {
+      if (!confirm('¿Eliminar todas las tarjetas personalizadas del P&ID?')) return;
+      cards.value = [];
+      saveLayout();
+    }
+
+    // ─── DRAG & DROP ────────────────────────────────────────────
+    let _drag = null;  // { card, cardW, cardH, offsetX, offsetY }
+
+    /**
+     * startDrag (mousedown): captura el offset del cursor dentro de la tarjeta
+     * y las dimensiones del elemento para usarlas sin reflow en mousemove.
+     */
+    function startDrag(evt, card) {
+      if (evt.button !== 0) return;
+      evt.preventDefault();
+      const cardEl = evt.currentTarget;
+      const rect   = cardEl.getBoundingClientRect();
+      _drag = {
+        card,
+        cardW:   cardEl.offsetWidth,
+        cardH:   cardEl.offsetHeight,
+        offsetX: evt.clientX - rect.left,
+        offsetY: evt.clientY - rect.top,
+      };
+      card._dragging = true;
+    }
+
+    /**
+     * onMouseMove (window): actualiza pos_x/pos_y clampeando dentro del pid-wrap.
+     */
+    function onMouseMove(evt) {
+      if (!_drag) return;
+      const canvas = canvasRef.value;
+      if (!canvas) return;
+      const cr   = canvas.getBoundingClientRect();
+      let newX   = evt.clientX - cr.left  - _drag.offsetX;
+      let newY   = evt.clientY - cr.top   - _drag.offsetY;
+      newX = Math.max(0, Math.min(newX, cr.width  - _drag.cardW));
+      newY = Math.max(0, Math.min(newY, cr.height - _drag.cardH));
+      _drag.card.pos_x = newX;
+      _drag.card.pos_y = newY;
+    }
+
+    /**
+     * onMouseUp (window): finaliza el drag y guarda el layout.
+     */
+    function onMouseUp() {
+      if (!_drag) return;
+      _drag.card._dragging = false;
+      _drag = null;
+      saveLayout();
+    }
+
+    // ─── Ciclo de vida ──────────────────────────────────────────
+    onMounted(async () => {
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup',   onMouseUp);
+      await loadAvailableVars();
+      await loadLayout();
+      polling.value = true;
+      _pollTimer = setInterval(loadAvailableVars, 2000);
+    });
+
+    onUnmounted(() => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup',   onMouseUp);
+      if (_pollTimer) clearInterval(_pollTimer);
+      polling.value = false;
+      if (_drag) { _drag.card._dragging = false; _drag = null; }
+    });
+
+    return {
+      canvasRef, availableVars, cards, form, imgError, polling, saveStatus,
+      colorOptions, getCardColor, formatVal, getLiveVal,
+      varsBySource, selectedVarSource, sourceBadgeStyle,
+      fmt, alarmCls, levelPct,
+      addCard, removeCard, clearCanvas, startDrag,
+    };
+  }
+};
+
 // ── Mount ────────────────────────────────────────────────────
 const app = createApp(App);
 app.component('proceso-page', ProcesoPage);
@@ -5393,5 +6463,6 @@ app.component('hart-config-page', HartConfigPage);
 app.component('modbus-rtu-config-page', ModbusRtuConfigPage);
 app.component('config-instrument-2-page', ConfigInstrument2Page);
 app.component('config-instrument-3-page', ConfigInstrument3Page);
+app.component('variable-canvas-page', VariableCanvasPage);
 app.mount('#app');
 

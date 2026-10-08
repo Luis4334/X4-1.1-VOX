@@ -1353,3 +1353,50 @@ html, body {
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
+
+/* =====================================================
+   MONITOR DE VARIABLES — Tarjetas del Canvas
+   ===================================================== */
+
+/* Tarjeta base */
+.var-card {
+  width: 200px;
+  border-radius: 12px;
+  border: 1.5px solid;
+  background: var(--bg-card);
+  overflow: hidden;
+  will-change: transform;
+  backdrop-filter: blur(4px);
+}
+
+/* Barra de color superior */
+.var-card-bar {
+  height: 4px;
+  width: 100%;
+}
+
+/* Cuerpo de la tarjeta */
+.var-card-body {
+  padding: 10px 12px 10px;
+}
+
+/* Valor principal grande */
+.var-card-value {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.5px;
+  margin-top: 6px;
+  text-shadow: 0 0 12px currentColor;
+}
+
+/* Transición fade para el mensaje "lienzo vacío" */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.35s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+

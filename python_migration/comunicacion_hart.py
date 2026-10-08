@@ -427,6 +427,20 @@ def _parse_registers(result, device_index: int = 0, config: dict = None):
             except Exception as _e:
                 logger.warning(f"[HART-NIVEL] Error inyectando en V: {_e}")
 
+        elif instrument_type == 'CORTE_AGUA':
+            # ── Corte de Agua ────────────────────────────────────────────────────
+            pv_1 = raw_pv;            pv1_unit = "%"
+            pv_2 = raw_sv;            pv2_unit = "EU"
+            pv_3 = raw_tv;            pv3_unit = "EU"
+            pv_4 = raw_qv;            pv4_unit = "EU"
+            try:
+                _v = _get_V()
+                if _v is not None and _v.b_habilitar_F_HART:
+                    _set_v_attr(_v, "r_WC", pv_1)
+                    logger.debug(f"[HART-CORTE_AGUA] r_WC={getattr(_v, 'r_WC', 0.0):.3f} %")
+            except Exception as _e:
+                logger.warning(f"[HART-CORTE_AGUA] Error inyectando en V: {_e}")
+
         else:
             # ── NONE / sin asignar — solo muestra, no inyecta ───────────────────
             pv_1 = raw_pv;   pv1_unit = "EU"
