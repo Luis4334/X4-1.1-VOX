@@ -112,7 +112,7 @@ def p06_prueba():
     if V.r_TIPO_EQUIPO == 1.0:
         V.ad_IHM_TIEMPO_prueba[2] = V.ad_IHM_TIEMPO_prueba[3] * 3600
     cond_parada = (V.b_PB_parada_prueba and not V.b_Bit_5) or \
-                  (V.ad_TIEMPO_prueba[7] >= V.ad_IHM_TIEMPO_prueba[2])
+                  (V.ad_IHM_TIEMPO_prueba[2] > 0 and V.ad_TIEMPO_prueba[7] >= V.ad_IHM_TIEMPO_prueba[2])
     if (V.r_TIPO_EQUIPO == 1.0) and V.b_Prueba_en_Progreso and cond_parada:
         V.b_Parada_en_Progreso = True
         V.i_ESTATUS = 3

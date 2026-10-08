@@ -37,7 +37,15 @@ from openpyxl.utils import get_column_letter
 # plc_timers, etc.) se resuelvan entre sí con imports relativos
 # durante el runtime, sin modificar esos archivos.
 # ─────────────────────────────────────────────────────────────
-_MIGRATION_DIR = os.path.join(os.path.dirname(__file__), "python_migration")
+# BASE_DIR  = recursos de solo lectura (index.html, static/...)
+# APP_DIR   = carpeta escribible (hart_config.json); en .exe es la carpeta del ejecutable
+if getattr(sys, "frozen", False):
+    BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    APP_DIR = os.path.dirname(sys.executable)
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    APP_DIR = BASE_DIR
+_MIGRATION_DIR = os.path.join(BASE_DIR, "python_migration")
 if _MIGRATION_DIR not in sys.path:
     sys.path.insert(0, _MIGRATION_DIR)
 
@@ -60,13 +68,13 @@ logger = logging.getLogger("orinoco.web")
 # ─────────────────────────────────────────────────────────────
 # Flask + SocketIO
 # ─────────────────────────────────────────────────────────────
-app = Flask(__name__, static_folder="static", static_url_path="/static")
+app = Flask(__name__, static_folder=os.path.join(BASE_DIR, "static"), static_url_path="/static")
 app.secret_key = "mfm_orinoco_2024"
 CORS(app, resources={r"/*": {"origins": "*"}})
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 import json
-HART_CONFIG_FILE = "hart_config.json"
+HART_CONFIG_FILE = os.path.join(APP_DIR, "hart_config.json")
 HART_CONFIG = {
     "mode": "tcp",
     "ip": "192.168.255.1",
@@ -1001,7 +1009,7 @@ def _check_and_record_alarmas():
     global _alarm_prev_state
     try:
         alarmas_cfg = db_exec(
-            "SELECT instrumento, descripcion, unidad, SP_HH, SP_H, SP_L, SP_LL "
+            "SELECT instrumento, descripcion, unidad, SP_HH, SP_H, SP_L, SP_LL, DB "
             "FROM tabla_configuracion_alarma"
         ) or []
         for cfg in alarmas_cfg:
@@ -1014,18 +1022,27 @@ def _check_and_record_alarmas():
             sp_h  = cfg.get("SP_H")
             sp_l  = cfg.get("SP_L")
             sp_ll = cfg.get("SP_LL")
+            db_val = float(cfg.get("DB") or 0.0)
+
+            prev = _alarm_prev_state.get(inst, "")
+
+            # Hysteresis (Deadband): Make it harder to leave an alarm state once entered
+            eff_sp_hh = sp_hh - db_val if (prev == "HH" and sp_hh is not None) else sp_hh
+            eff_sp_h  = sp_h - db_val  if (prev in ["HH", "H"] and sp_h is not None) else sp_h
+            eff_sp_ll = sp_ll + db_val if (prev == "LL" and sp_ll is not None) else sp_ll
+            eff_sp_l  = sp_l + db_val  if (prev in ["LL", "L"] and sp_l is not None) else sp_l
 
             # Determinar nivel actual
-            if sp_hh is not None and valor >= sp_hh:
+            if eff_sp_hh is not None and valor >= eff_sp_hh:
                 nivel = "HH"
                 sp_act = sp_hh
-            elif sp_h is not None and valor >= sp_h:
+            elif eff_sp_h is not None and valor >= eff_sp_h:
                 nivel = "H"
                 sp_act = sp_h
-            elif sp_ll is not None and valor <= sp_ll:
+            elif eff_sp_ll is not None and valor <= eff_sp_ll:
                 nivel = "LL"
                 sp_act = sp_ll
-            elif sp_l is not None and valor <= sp_l:
+            elif eff_sp_l is not None and valor <= eff_sp_l:
                 nivel = "L"
                 sp_act = sp_l
             else:
@@ -1131,7 +1148,7 @@ def _persist_lecturas(data: dict):
 
 @app.route("/")
 def index():
-    return send_from_directory(".", "index.html")
+    return send_from_directory(BASE_DIR, "index.html")
 
 
 @app.route("/api/status")
@@ -5058,7 +5075,7 @@ def canvas_layout_save():
 # ─────────────────────────────────────────────────────────────
 # Entrypoint
 # ─────────────────────────────────────────────────────────────
-if __name__ == "__main__":
+def main():
     import sys
     # Forzar stdout a UTF-8 para evitar UnicodeEncodeError en Windows (cp1252)
     if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
@@ -5131,3 +5148,6 @@ if __name__ == "__main__":
         plc_engine.stop()
         print("  Motor detenido. Adios.")
 
+
+if __name__ == "__main__":
+    main()
