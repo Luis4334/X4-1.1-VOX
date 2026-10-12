@@ -293,7 +293,7 @@ def _set_v_attr(v_obj, attr_name, value):
 
 # ── Parser de registros ───────────────────────────────────────
 
-def _parse_registers(result, device_index: int = 0, config: dict = None):
+def _parse_registers(result, device_index: int = 0, config: dict | None = None):
     if config is None:
         config = {}
     """
@@ -440,6 +440,20 @@ def _parse_registers(result, device_index: int = 0, config: dict = None):
                     logger.debug(f"[HART-CORTE_AGUA] r_WC={getattr(_v, 'r_WC', 0.0):.3f} %")
             except Exception as _e:
                 logger.warning(f"[HART-CORTE_AGUA] Error inyectando en V: {_e}")
+
+        elif instrument_type == 'NIVEL_AUXILIAR':
+            # ── Nivel Auxiliar ────────────────────────────────────────────────────
+            pv_1 = raw_pv;            pv1_unit = "%"
+            pv_2 = raw_sv;            pv2_unit = "EU"
+            pv_3 = raw_tv;            pv3_unit = "EU"
+            pv_4 = raw_qv;            pv4_unit = "EU"
+            try:
+                _v = _get_V()
+                if _v is not None and _v.b_habilitar_F_HART:
+                    _set_v_attr(_v, "r_nivel_aux", pv_1)
+                    logger.debug(f"[HART-NIVEL_AUXILIAR] r_nivel_aux={getattr(_v, 'r_nivel_aux', 0.0):.3f} %")
+            except Exception as _e:
+                logger.warning(f"[HART-NIVEL_AUXILIAR] Error inyectando en V: {_e}")
 
         else:
             # ── NONE / sin asignar — solo muestra, no inyecta ───────────────────

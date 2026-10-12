@@ -11,7 +11,7 @@ Estructura: Diccionario centralizado con prefijos de tipo ISaGRAF:
 
 import math
 from datetime import datetime
-from typing import Any
+from typing import Any, TYPE_CHECKING
 from plc_timers import TON, TOF, ScanTimer, CycleTimer
 from function_blocks import (
     FB_SCL, FB_HLL, FB_ALARM, FB_PIDE, FB_BNOT, FB_SEL, FB_SW_AM
@@ -21,6 +21,15 @@ from function_blocks import (
 class GlobalVars:
     """Contenedor centralizado de todas las variables del SoftPLC."""
 
+    if TYPE_CHECKING:
+        # Solo para el analizador estático (Pyright/Pylance): muchas variables
+        # se crean dinámicamente con setattr() en bucles (b_Pxx_ejec_prog,
+        # t_Pxx_duracion, r_SCL_<tag>_*, r_<tag>_sim, etc.). Esto NO se
+        # ejecuta en runtime, por lo que un atributo realmente inexistente
+        # seguirá lanzando AttributeError como siempre.
+        def __getattr__(self, name: str) -> Any: ...
+        def __setattr__(self, name: str, value: Any) -> None: ...
+
     def __init__(self):
         # ═══════════════════════════════════════════════════════════════
         #  BOOLEANAS — Estados, switches, flags
@@ -28,7 +37,7 @@ class GlobalVars:
         self.b_primer_scan = True
         self.instrument_overrides = {}
         self._daq_channel_snapshot = []
-        self._daq_last_success = False
+        self._daq_last_success: float = 0.0  # time.monotonic() del último read DAQ OK
         self.QX0_0 = False
         self.QX0_1 = False
         self.QD0_0 = 0

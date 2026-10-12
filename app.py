@@ -217,18 +217,23 @@ def _hart_background_poller():
         time.sleep(_HART_POLL_INTERVAL)
 
 
+import db_bootstrap
+
 # ─────────────────────────────────────────────────────────────
 # MySQL Pool (XAMPP → puerto 3306)
 # ─────────────────────────────────────────────────────────────
 DB_CONFIG = dict(
-    host="localhost", port=3306,
-    user="root", password="",
-    database="x4", charset="utf8mb4",
+    host=os.environ.get("X4_DB_HOST", "127.0.0.1"),
+    port=int(os.environ.get("X4_DB_PORT", 3306)),
+    user=os.environ.get("X4_DB_USER", "root"),
+    password=os.environ.get("X4_DB_PASSWORD", ""),
+    database=os.environ.get("X4_DB_NAME", "x4"),
+    charset="utf8mb4",
     connection_timeout=10,
 )
 
 try:
-    db_pool = pooling.MySQLConnectionPool(pool_name="mfm", pool_size=5, **DB_CONFIG)
+    db_pool = pooling.MySQLConnectionPool(pool_name="mfm", pool_size=10, **DB_CONFIG)
     logger.info("✅  MySQL pool OK")
 except Exception as _e:
     logger.warning(f"⚠️  MySQL no disponible: {_e}")
@@ -236,7 +241,7 @@ except Exception as _e:
 
 
 def get_conn():
-    global global_db_ok
+    global global_db_ok, db_pool
     if db_pool:
         try:
             conn = db_pool.get_connection()
@@ -244,6 +249,15 @@ def get_conn():
             return conn
         except Exception:
             pass
+    # Reintento de inicializar el pool si MySQL no estaba listo al inicio
+    try:
+        db_pool = pooling.MySQLConnectionPool(pool_name="mfm", pool_size=10, **DB_CONFIG)
+        conn = db_pool.get_connection()
+        global_db_ok = True
+        return conn
+    except Exception:
+        pass
+
     try:
         conn = mysql.connector.connect(**DB_CONFIG)
         global_db_ok = True
@@ -262,7 +276,9 @@ def db_exec(sql, params=None, fetch=True):
         cur  = conn.cursor(dictionary=True)
         cur.execute(sql, params or ())
         if fetch:
-            return cur.fetchall()
+            rows = cur.fetchall()
+            global_db_ok = True
+            return rows
         conn.commit()
         global_db_ok = True
         return cur.lastrowid
@@ -2093,6 +2109,10 @@ _INSTRUMENT_MAPPING = {
     "WC": {
         "daq": ["r_Local_4_I_Ch7Data"],
         "hart": ["CORTE_AGUA"]
+    },
+    "NIV-AUX": {
+        "daq": [],
+        "hart": ["NIVEL_AUXILIAR"]
     }
 }
 
@@ -4697,10 +4717,14 @@ def _modbus_rtu_background_poller():
     """
     import time
     logger.info("[ModbusRTU-Poller] Iniciando hilo de sondeo continuo Modbus RTU (conexiones persistentes)")
+    try:
+        _ensure_modbus_cmd_tables()
+    except Exception as _e_init:
+        logger.debug(f"[ModbusRTU-Poller] Init tables: {_e_init}")
+
     while True:
         try:
             time.sleep(1.0)
-            _ensure_modbus_cmd_tables()
             devices = db_exec("SELECT * FROM modbus_rtu_devices WHERE enabled=1") or []
             if not devices:
                 continue
@@ -5085,6 +5109,31 @@ def main():
     print("  MFM ORINOCO -- SoftPLC + Flask 'Todo en Uno'")
     print("  Arquitectura: Memoria Compartida (objeto V)")
     print("=" * 60)
+
+    # -- Resiliencia y auto-recuperacion de BD (tags, alarmas, canales) --
+    seed_file = os.path.join(APP_DIR, "db_seed", "seed_config.json")
+    if not os.path.exists(seed_file):
+        seed_file = os.path.join(BASE_DIR, "db_seed", "seed_config.json")
+    users_sql = os.path.join(BASE_DIR, "installer", "x4_seed_usuarios.sql")
+    try:
+        boot_res = db_bootstrap.ensure_ready(
+            DB_CONFIG, APP_DIR, seed_path=seed_file, wait_seconds=15, users_seed_sql=users_sql
+        )
+        if boot_res.get("restored"):
+            logger.warning(f"🛡️ BD auto-reparada/sincronizada desde {boot_res.get('report', {}).get('source')}")
+    except Exception as _eb:
+        logger.warning(f"⚠️ Aviso en inicio de resiliencia BD: {_eb}")
+
+    # -- Arrancar Hilo de Resiliencia Industrial (Snapshots continuos & Mantenimiento) --
+    try:
+        resilience_worker = db_bootstrap.ResilienceWorker(
+            DB_CONFIG, APP_DIR, seed_path=seed_file, users_seed_sql=users_sql,
+            snapshot_interval=30, retention_days=365
+        )
+        resilience_worker.start()
+        print("  [OK] Guardián de Resiliencia BD activo (Auto-Snapshots & Tags seguros)")
+    except Exception as _ew:
+        logger.warning(f"⚠️ No se pudo iniciar el worker de resiliencia: {_ew}")
 
     # -- Restaurar configuracion DAQ desde BD --
     _load_daq_connection_from_db()

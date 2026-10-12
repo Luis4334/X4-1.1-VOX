@@ -4973,6 +4973,15 @@ const HartConfigPage = {
         pv4lbl: 'EU',
         injects: 'r_WC ← PV1'
       },
+      NIVEL_AUXILIAR: {
+        label: 'Nivel Auxiliar',
+        badgeCls: 'bg-indigo-900/70 text-indigo-300 border border-indigo-700',
+        pv1lbl: '% → r_nivel_aux',
+        pv2lbl: 'EU',
+        pv3lbl: 'EU',
+        pv4lbl: 'EU',
+        injects: 'r_nivel_aux ← PV1'
+      },
       NONE: {
         label: 'Sin asignar',
         badgeCls: 'bg-gray-700 text-text-secondary',
