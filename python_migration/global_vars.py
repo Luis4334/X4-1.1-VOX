@@ -36,8 +36,14 @@ class GlobalVars:
         # ═══════════════════════════════════════════════════════════════
         self.b_primer_scan = True
         self.instrument_overrides = {}
+        # Arbitraje de fuente HART: {var_name: time.monotonic() de la última escritura HART válida}.
+        # Mientras el dato HART sea reciente (ver hart_owns), DAQ/fases del scan NO deben pisar la variable.
+        self.hart_last_write = {}
+        self.hart_values = {}
+        self.modbus_last_write = {}
+        self.modbus_values = {}
         self._daq_channel_snapshot = []
-        self._daq_last_success: float = 0.0  # time.monotonic() del último read DAQ OK
+        self._daq_last_success = None  # time.monotonic() del último read DAQ OK (None si aún no ha leído)
         self.QX0_0 = False
         self.QX0_1 = False
         self.QD0_0 = 0
@@ -943,9 +949,80 @@ class GlobalVars:
         self.i_systim_r1_mm = now.minute
         self.i_systim_r1_ss = now.second
 
+    # Tiempo máximo (s) sin lectura HART válida para seguir considerando a HART dueño de la variable
+    HART_OWNERSHIP_MAX_AGE_S = 10.0
+
+    def hart_owns(self, var_name, max_age=None):
+        """True si HART escribió `var_name` recientemente (dato válido y no vencido)."""
+        import time as _t
+        ts = self.hart_last_write.get(var_name)
+        if ts is None:
+            return False
+        limit = self.HART_OWNERSHIP_MAX_AGE_S if max_age is None else max_age
+        return (_t.monotonic() - ts) <= limit
+
+    def modbus_owns(self, var_name, max_age=None):
+        """True si Modbus RTU escribió `var_name` recientemente."""
+        import time as _t
+        ts = self.modbus_last_write.get(var_name)
+        if ts is None:
+            return False
+        limit = self.HART_OWNERSHIP_MAX_AGE_S if max_age is None else max_age
+        return (_t.monotonic() - ts) <= limit
+
+    def release_auto_source(self, var_name, source=None):
+        """Libera la propiedad automática (hart y/o modbus) de `var_name` al cambiar de fuente."""
+        if source in (None, "hart"):
+            self.hart_last_write.pop(var_name, None)
+            self.hart_values.pop(var_name, None)
+        if source in (None, "modbus"):
+            self.modbus_last_write.pop(var_name, None)
+            self.modbus_values.pop(var_name, None)
+
+    def source_is_free(self, var_name):
+        """
+        True si DAQ/escaneo puede escribir `var_name`: no está en Manual (instrument_overrides),
+        ni es propiedad activa de Modbus RTU ni de HART.
+        """
+        return (
+            (var_name not in self.instrument_overrides)
+            and (not self.modbus_owns(var_name))
+            and (not self.hart_owns(var_name))
+        )
+
+    def apply_overrides(self):
+        """
+        Reaplica en cada ciclo del ScanEngine los valores de las fuentes activas según prioridad:
+          1. Manual (self.instrument_overrides) — prioridad máxima (fijado por el usuario)
+          2. Modbus RTU (self.modbus_values, mientras modbus_owns sea True)
+          3. HART (self.hart_values, mientras hart_owns sea True)
+        Esto garantiza que ninguna fase del PLC pueda pisar con 0 un valor de HART, Modbus o Manual.
+        """
+        for tag, val in list(self.hart_values.items()):
+            if tag not in self.instrument_overrides and not self.modbus_owns(tag) and self.hart_owns(tag):
+                setattr(self, tag, val)
+        for tag, val in list(self.modbus_values.items()):
+            if tag not in self.instrument_overrides and self.modbus_owns(tag):
+                setattr(self, tag, val)
+        for tag, val in list(self.instrument_overrides.items()):
+            setattr(self, tag, val)
+
+    def _legacy_apply_overrides_unused(self):
+        """
+        True si DAQ/escaneo puede escribir `var_name`: no hay override manual/Modbus
+        y HART no es el dueño vigente de la variable.
+        """
+        return (var_name not in self.instrument_overrides) and (not self.hart_owns(var_name))
+
     def apply_overrides(self):
         """Aplica los valores manuales de instrumentos si están en override."""
-        for tag, val in self.instrument_overrides.items():
+        for tag, val in list(self.hart_values.items()):
+            if tag not in self.instrument_overrides and not self.modbus_owns(tag) and self.hart_owns(tag):
+                setattr(self, tag, val)
+        for tag, val in list(self.modbus_values.items()):
+            if tag not in self.instrument_overrides and self.modbus_owns(tag):
+                setattr(self, tag, val)
+        for tag, val in list(self.instrument_overrides.items()):
             setattr(self, tag, val)
 
 

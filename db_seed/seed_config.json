@@ -1,6 +1,6 @@
 {
  "format": 1,
- "created": "2026-10-12T11:00:23",
+ "created": "2026-11-04T09:38:14",
  "database": "x4",
  "server": "10.4.32-MariaDB",
  "tables": {
@@ -235,38 +235,81 @@
      1,
      "PIC-01",
      "Control de Presi\u00f3n - V\u00e1lvula Gas PCV-01",
-     "Auto",
+     "Manual",
      115.265,
      0.61,
      50.0,
-     50.0,
+     40.0,
      0.0,
-     0.2,
+     1.0,
      0.1,
      0.0,
      1,
      {
       "$": "dt",
-      "v": "2026-06-25 14:18:25"
+      "v": "2026-11-04 09:30:51"
      }
     ],
     [
      2,
      "LIC-01",
      "Control de Nivel - V\u00e1lvula Crudo LCV-01",
-     "Auto",
+     "Manual",
      79.014,
      2.0,
-     30.0,
      50.0,
+     10.0,
      0.0,
-     0.2,
+     1.0,
      0.1,
      0.0,
      1,
      {
       "$": "dt",
-      "v": "2026-06-26 14:34:41"
+      "v": "2026-11-04 09:27:54"
+     }
+    ]
+   ],
+   "data_included": true,
+   "rowcount": 2
+  },
+  "daq_ao_config": {
+   "ddl": "CREATE TABLE `daq_ao_config` (\n  `channel_addr` int(11) NOT NULL,\n  `v_name` varchar(64) NOT NULL,\n  `description` varchar(128) NOT NULL,\n  `scale_min` float DEFAULT 4000,\n  `scale_max` float DEFAULT 20000,\n  `enabled` tinyint(1) DEFAULT 1,\n  `modbus_addr` int(11) DEFAULT 32,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`channel_addr`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+   "columns": [
+    "channel_addr",
+    "v_name",
+    "description",
+    "scale_min",
+    "scale_max",
+    "enabled",
+    "modbus_addr",
+    "updated_at"
+   ],
+   "rows": [
+    [
+     0,
+     "r_Local_2_O_Ch0Data",
+     "LCV-01 V\u00e1lvula Nivel   [AO CH0]",
+     4000.0,
+     20000.0,
+     1,
+     32,
+     {
+      "$": "dt",
+      "v": "2026-11-04 09:23:24"
+     }
+    ],
+    [
+     1,
+     "r_Local_2_O_Ch1Data",
+     "PCV-01 V\u00e1lvula Presi\u00f3n [AO CH1]",
+     4000.0,
+     20000.0,
+     1,
+     33,
+     {
+      "$": "dt",
+      "v": "2026-11-04 09:23:24"
      }
     ]
    ],
@@ -311,7 +354,7 @@
      1,
      {
       "$": "dt",
-      "v": "2026-06-24 15:53:15"
+      "v": "2026-10-28 16:18:44"
      },
      1
     ],
@@ -400,7 +443,7 @@
      1,
      {
       "$": "dt",
-      "v": "2026-06-24 15:54:27"
+      "v": "2026-11-04 09:11:46"
      }
     ]
    ],
@@ -425,13 +468,13 @@
      0,
      "HART_CH0",
      "Medidor Laminar (LAMINAR A)",
-     3,
-     3,
-     3,
+     2,
+     2,
+     2,
      1,
      {
       "$": "dt",
-      "v": "2026-10-08 09:51:14"
+      "v": "2026-10-28 16:13:10"
      },
      "LAMINAR_A"
     ],
@@ -484,10 +527,10 @@
      0,
      0,
      0,
-     1,
+     0,
      {
       "$": "dt",
-      "v": "2026-10-09 20:08:12"
+      "v": "2026-11-03 09:23:15"
      },
      "NIVEL"
     ],
@@ -636,7 +679,7 @@
    "rowcount": 15
   },
   "historico_alarmas": {
-   "ddl": "CREATE TABLE `historico_alarmas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) DEFAULT NULL,\n  `descripcion` varchar(120) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `valor` float DEFAULT NULL,\n  `nivel` varchar(20) DEFAULT NULL,\n  `sp_activo` float DEFAULT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=68 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+   "ddl": "CREATE TABLE `historico_alarmas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) DEFAULT NULL,\n  `descripcion` varchar(120) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `valor` float DEFAULT NULL,\n  `nivel` varchar(20) DEFAULT NULL,\n  `sp_activo` float DEFAULT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=331 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
    "columns": [
     "id",
     "instrumento",
@@ -697,18 +740,18 @@
    "rows": [
     [
      1,
-     1,
-     0,
-     1,
-     0,
-     1,
      0,
      0,
      1,
      0,
+     1,
+     0,
+     0,
+     0,
+     1,
      {
       "$": "dt",
-      "v": "2026-10-08 09:53:14"
+      "v": "2026-11-04 09:02:54"
      },
      0,
      0,
@@ -720,7 +763,7 @@
    "rowcount": 1
   },
   "lecturas_proceso": {
-   "ddl": "CREATE TABLE `lecturas_proceso` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `valor` float NOT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  `prueba_id` int(11) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=1043601 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+   "ddl": "CREATE TABLE `lecturas_proceso` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `valor` float NOT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  `prueba_id` int(11) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=1268789 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
    "columns": [
     "id",
     "instrumento",
@@ -1370,10 +1413,10 @@
      null,
      {
       "$": "dt",
-      "v": "2026-10-08 08:24:26"
+      "v": "2026-11-03 09:23:15"
      },
-     1,
-     40.0
+     0,
+     null
     ],
     [
      5,
@@ -1391,7 +1434,7 @@
      null,
      {
       "$": "dt",
-      "v": "2026-07-01 15:39:40"
+      "v": "2026-10-28 16:18:44"
      },
      0,
      null
@@ -1575,6 +1618,6 @@
    "rowcount": null
   }
  },
- "content_hash": "5d55e31ae589d27679cb8f0b297a202c0d8eb6f6493dbc9dfbb0f466a6d72981",
- "checksum": "a8b14ade2d5a18988a8fb6e678d180f28e19297f473553032adda9c6bc8c59d3"
+ "content_hash": "92a0321ab614381b84c0b38b4402ae5da4b31c13f2d542148e82171c1dbe77a3",
+ "checksum": "abb65536767e69dfa90885766a423484319af9bb0015fbe7c66511fde4a5e971"
 }

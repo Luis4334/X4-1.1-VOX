@@ -106,8 +106,9 @@ RETRY_DELAY_S = 0.8    # Espera entre reintentos (ciclo HART ~250-500 ms)
 _SLAVE_BUSY_CODES = {4, 6}   # SlaveBusy / SlaveFailure (recuperables)
 
 # ── Cooldowns ─────────────────────────────────────────────────
-RECONNECT_COOLDOWN_S     = 10.0   # Entre intentos de reconexión TCP/RTU
-CHANNEL_ERROR_COOLDOWN_S = 15.0   # Entre reintentos por canal con error
+RECONNECT_COOLDOWN_S     = 2.0    # Entre intentos de reconexión TCP/RTU
+CHANNEL_ERROR_COOLDOWN_S = 2.0    # Entre reintentos por canal tras errores consecutivos
+MAX_CHANNEL_ERRORS_BEFORE_COOLDOWN = 3
 
 # ─────────────────────────────────────────────────────────────
 # Estado persistente: UN SOLO cliente TCP/RTU para el gateway.
@@ -132,6 +133,8 @@ def _get_channel_state(device_index: int) -> dict:
 
 def _channel_in_cooldown(device_index: int) -> bool:
     state = _get_channel_state(device_index)
+    if state['error_count'] < MAX_CHANNEL_ERRORS_BEFORE_COOLDOWN:
+        return False
     return (time.monotonic() - state['last_error_time']) < CHANNEL_ERROR_COOLDOWN_S
 
 
@@ -195,7 +198,17 @@ def _get_client(config: dict):
         _close_client()
 
     if _hart_connected and _hart_client is not None:
-        return _hart_client
+        # En pymodbus 3.6.x, un timeout en un canal puede haber cerrado el socket interno.
+        # Si el socket se cerró, reconectar de inmediato sin esperar cooldown.
+        sock = getattr(_hart_client, "socket", None)
+        if sock is not None:
+            return _hart_client
+        try:
+            if _hart_client.connect():
+                return _hart_client
+        except Exception:
+            pass
+        _close_client()
 
     now = time.monotonic()
     if (now - _hart_last_attempt) < RECONNECT_COOLDOWN_S:
@@ -212,14 +225,16 @@ def _get_client(config: dict):
             ip   = config.get('ip', '192.168.255.1')
             port = int(config.get('port', 502))
             logger.info(f"[HART] Conectando TCP -> {ip}:{port}")
-            _hart_client = ModbusTcpClient(ip, port=port, timeout=3.0)
+            _hart_client = ModbusTcpClient(ip, port=port, timeout=2.0, retries=1)
+            _hart_connected = _hart_client.connect()
         else:
             com  = config.get('com_port', 'COM3')
             baud = int(config.get('baudrate', 9600))
-            logger.info(f"[HART] Conectando RTU -> {com} @ {baud}")
-            _hart_client = ModbusSerialClient(port=com, baudrate=baud, timeout=2.0)
+            logger.info(f"[HART] Conectando RTU (pool compartido) -> {com} @ {baud}")
+            import modbus_pool
+            _hart_client = modbus_pool.get_or_create_modbus_client(com, baud)
+            _hart_connected = _hart_client is not None
 
-        _hart_connected = _hart_client.connect()
         if _hart_connected:
             _hart_last_config = dict(config)
             logger.info(f"[HART] Conexion persistente OK (modo={mode})")
@@ -288,7 +303,21 @@ def _read_with_retry(client, fn_code: int, address: int, count: int, slave_id: i
 def _set_v_attr(v_obj, attr_name, value):
     if hasattr(v_obj, 'instrument_overrides') and attr_name in v_obj.instrument_overrides:
         return
+    # Prioridad de fuentes: override manual/Modbus (arriba) > HART válido > DAQ.
+    # Valores no numéricos / NaN / Inf se descartan (no se escribe ni se reclama propiedad).
+    try:
+        _fval = float(value)
+    except (TypeError, ValueError):
+        return
+    if _fval != _fval or _fval in (float('inf'), float('-inf')):
+        return
     setattr(v_obj, attr_name, value)
+    # HART pasa a ser dueño vigente de la variable: DAQ/fases del scan no la pisan (ver V.hart_owns)
+    try:
+        v_obj.hart_last_write[attr_name] = time.monotonic()
+        v_obj.hart_values[attr_name] = _fval
+    except Exception:
+        pass
 
 
 # ── Parser de registros ───────────────────────────────────────
@@ -331,10 +360,10 @@ def _parse_registers(result, device_index: int = 0, config: dict | None = None):
         raw_tv     = decode_badc(regs[6], regs[7]) if len(regs) >= 8 else 0.0
         raw_qv     = decode_badc(regs[8], regs[9]) if len(regs) >= 10 else 0.0
 
-        # Si pv_current es muy bajo (< 1.0 mA), significa que el instrumento
-        # físicamente no está conectado o el lazo está abierto.
-        if pv_current < 1.0:
-            logger.info(f"[HART] Device{device_index} sin corriente (pv_current={pv_current:.4f} mA). Asumiendo instrumento desconectado.")
+        # Si pv_current es muy bajo (< 1.0 mA) Y todas las PVs están en cero,
+        # el instrumento físicamente no está conectado o el lazo está abierto.
+        if pv_current < 1.0 and all(abs(v) < 1e-6 for v in (raw_pv, raw_sv, raw_tv, raw_qv)):
+            logger.info(f"[HART] Device{device_index} sin corriente ni datos (pv_current={pv_current:.4f} mA). Instrumento desconectado.")
             return {
                 "connected":  False,
                 "error":      "Desc.",
@@ -550,27 +579,7 @@ def leer_instrumento_hart(config=None):
         return {"connected": False, "error": msg}
 
     try:
-        # ── Leer status de comunicación del dispositivo (Registro 1000 + N) ──
-        status_address = 1000 + device_index
-        status_res, _ = _read_with_retry(client, 4, status_address, 1, slave_id, device_index)
-        
-        if not status_res.isError() and len(status_res.registers) > 0:
-            comm_status = status_res.registers[0]
-            if comm_status != 0:
-                logger.info(f"[HART] Device{device_index} reportado Desconectado/Error por el gateway (status=0x{comm_status:04X})")
-                _mark_channel_error(device_index)
-                return {
-                    "connected":  False,
-                    "error":      "Desc.",
-                    "status":     comm_status,
-                    "pv_current": 0.0,
-                    "pv1":        {"value": 0.0, "unit": "---"},
-                    "pv2":        {"value": 0.0, "unit": "---"},
-                    "pv3":        {"value": 0.0, "unit": "---"},
-                    "pv4":        {"value": 0.0, "unit": "---"},
-                }
-
-        # ── Intento 1: FC04 — Input Registers ────────────────────────────
+        # ── Intento 1: FC04 — Input Registers (bloque Float Format 1300 + N×10) ──
         result, fc_used = _read_with_retry(
             client, 4, start_address, register_count, slave_id, device_index
         )

@@ -16,7 +16,7 @@ import uuid
 from global_vars import V
 from function_blocks import FB_SCL, FB_HLL, FB_SEL, FB_DIV, scale, clamp
 import time
-from modbus_daq import get_client, mark_disconnected, DAQ_SLAVE_ID
+import modbus_daq as _mdaq
 
 logger = logging.getLogger("orinoco.fase2")
 
@@ -59,7 +59,7 @@ _INPUT_MAP = [
 _DAQ_OPEN_WIRE     = 32768   # 0x8000 unsigned
 _DAQ_OPEN_WIRE_NEG = 32768   # -32768 signed = 32768 unsigned (mismo)
 
-# Bloque de lectura — exactamente 6 registros consecutivos (CH:00–CH:05)
+# Bloque de lectura por defecto — 6 registros consecutivos (CH:00–CH:05)
 _READ_START_ADDR = 0
 _READ_COUNT      = 6    # 6 canales AI de la tarjeta
 
@@ -78,52 +78,102 @@ V._daq_channel_snapshot = [
 ]
 
 
+_LAST_AI_POLL_TS = 0.0
+_AI_POLL_INTERVAL = 0.25  # 250 ms (4 Hz) para no saturar el bus RS-485 a 9600 bps
+
+
 def _leer_daq_hardware():
     """
     Lee un bloque contiguo de registros Modbus de la DAQ y los deposita
-    en los canales raw de V. Se llama una vez por ciclo, antes del
-    escalamiento, solo cuando V.b_simular_ai es False.
-
-    Estrategia de un solo request (eficiencia):
-      En lugar de N llamadas individuales read_holding_registers,
-      se lee TODO el bloque de entradas en un solo request RTU.
-      Esto minimiza el tiempo de bus y el riesgo de superar 100 ms.
+    en los canales raw de V.
     """
-    client = get_client()
-    if client is None:
-        # Publicar snapshot de desconexion para que la UI lo refleje
-        V._daq_channel_snapshot = [
-            {
-                "ch": entry[1],  # addr
-                "var": entry[0],
-                "desc": entry[3],
-                "raw": None,
-                "ma":  None,
-                "open_wire": True,
-            }
-            for entry in _INPUT_MAP
-        ]
-        return  # V.b_Error_DAQ ya fue puesto en True por get_client()/mark_disconnected()
+    global _LAST_AI_POLL_TS
+    # Si todos los canales AI están deshabilitados, solo verificar el puerto COM
+    if not _INPUT_MAP:
+        _mdaq.check_port_status()
+        V._daq_channel_snapshot = []
+        return
 
-    from modbus_daq import get_lock
-    port_lock = get_lock()
-    # Espera corta (20ms) para no bloquear el ciclo del PLC de 100ms
-    if not port_lock.acquire(timeout=0.02):
-        return  # Saltar ciclo: el bus está ocupado por otro poller Modbus
+    now = time.monotonic()
+    if (now - _LAST_AI_POLL_TS) < _AI_POLL_INTERVAL:
+        return
+
+    client = _mdaq.get_client()
+    if client is None:
+        if not getattr(_mdaq, "_slave_responding", False):
+            V._daq_channel_snapshot = [
+                {
+                    "ch": entry[1],  # addr
+                    "var": entry[0],
+                    "desc": entry[3],
+                    "raw": None,
+                    "ma":  None,
+                    "open_wire": True,
+                }
+                for entry in _INPUT_MAP
+            ]
+        return
+
+    port_lock = _mdaq.get_lock()
+    # Espera corta (50ms) para convivir con otros pollers en el mismo puerto COM
+    if not port_lock.acquire(timeout=0.05):
+        return  # Saltar ciclo sin marcar desconexión: el bus está ocupado por otro instrumento
 
     try:
-        # Log detallado de la petición a la DAQ
-        logger.info(f"→ Enviando peticion Modbus RTU: read_input_registers(addr={_READ_START_ADDR}, count={_READ_COUNT}, slave={DAQ_SLAVE_ID})")
-        
-        result = client.read_input_registers(
-            address=_READ_START_ADDR,
-            count=_READ_COUNT,
-            slave=DAQ_SLAVE_ID,
+        _LAST_AI_POLL_TS = time.monotonic()
+        # Pausa de guarda RS-485 (5 ms > 3.5 caracteres a 9600 bps)
+        time.sleep(0.005)
+        slave_id = int(_mdaq.DAQ_SLAVE_ID)
+        addrs = [int(entry[1]) for entry in _INPUT_MAP]
+        start_addr = min(addrs) if addrs else _READ_START_ADDR
+        read_count = min(125, max(1, (max(addrs) - start_addr + 1))) if addrs else _READ_COUNT
+
+        logger.debug(
+            f"→ Petición DAQ RTU en {_mdaq.DAQ_PORT}: addr={start_addr}, count={read_count}, slave={slave_id}"
         )
 
-        if result.isError():
-            logger.warning(f"DAQ read error en addr={_READ_START_ADDR}: {result}")
-            mark_disconnected()
+        # 1) Intentar FC4 (Input Registers - estándar ICP DAS M-7026 AI en addr 0..5)
+        try:
+            result = client.read_input_registers(
+                address=start_addr,
+                count=read_count,
+                slave=slave_id,
+            )
+        except TypeError:
+            result = client.read_input_registers(
+                address=start_addr,
+                count=read_count,
+                unit=slave_id,
+            )
+
+        # 2) Solo probar FC3 si start_addr >= 32 (Holding Registers en M-7026 empiezan en 32)
+        if (result is None or result.isError()) and start_addr >= 32:
+            time.sleep(0.005)
+            try:
+                try:
+                    res_fc3 = client.read_holding_registers(
+                        address=start_addr,
+                        count=read_count,
+                        slave=slave_id,
+                    )
+                except TypeError:
+                    res_fc3 = client.read_holding_registers(
+                        address=start_addr,
+                        count=read_count,
+                        unit=slave_id,
+                    )
+                if res_fc3 is not None and not res_fc3.isError():
+                    result = res_fc3
+            except Exception:
+                pass
+
+        if result is None or result.isError():
+            err_msg = (
+                f"Puerto {_mdaq.DAQ_PORT} abierto OK — "
+                f"Slave {slave_id} sin respuesta en addr {start_addr}..{start_addr + read_count - 1}"
+            )
+            logger.debug(f"DAQ read miss en {_mdaq.DAQ_PORT} (slave={slave_id}, addr={start_addr}): {result}")
+            _mdaq.mark_slave_no_response(err_msg)
             return
 
         # Distribuir registros a sus variables V según el mapa
@@ -131,7 +181,7 @@ def _leer_daq_hardware():
         # Construir snapshot de canales para la UI web (lectura + estado)
         channel_snapshot = []
         for (var_name, addr, escala, desc) in _INPUT_MAP:
-            idx = addr - _READ_START_ADDR
+            idx = addr - start_addr
             if 0 <= idx < len(regs):
                 raw_val = regs[idx]
                 # Detectar canal abierto / sin señal (open-wire / over-range)
@@ -159,12 +209,13 @@ def _leer_daq_hardware():
 
         ma_vals = [f"CH{s['ch']}={s['ma']}mA" if not s['open_wire'] else f"CH{s['ch']}=OPEN"
                    for s in channel_snapshot]
-        logger.info(f"DAQ canales: {' | '.join(ma_vals)}")
-        V.b_Error_DAQ = False
+        logger.info(f"DAQ canales ({_mdaq.DAQ_PORT} slave={slave_id}): {' | '.join(ma_vals)}")
+        _mdaq.mark_slave_ok()
 
     except Exception as e:
-        logger.error(f"Excepción leyendo DAQ: {e}")
-        mark_disconnected()
+        logger.error(f"Excepción leyendo DAQ en {_mdaq.DAQ_PORT}: {e}")
+        is_port_err = any(kw in str(e).lower() for kw in ("permission", "access", "closed", "port", "serial", "handle"))
+        _mdaq.mark_disconnected(f"Error en {_mdaq.DAQ_PORT}: {e}", close_port=is_port_err)
     finally:
         port_lock.release()
 
@@ -399,14 +450,14 @@ def p02_entradas():
     active_daq_vars = {entry[0] for entry in _INPUT_MAP}
 
     # Nivel (LIT) — leer si el canal DAQ está habilitado
-    if "r_Local_2_I_Ch0Data" in active_daq_vars and "r_LIT_001" not in V.instrument_overrides:
+    if "r_Local_2_I_Ch0Data" in active_daq_vars and V.source_is_free("r_LIT_001"):
         _scl_LIT.execute(V.r_Local_2_I_Ch0Data,
                          V.r_SCL_LIT_InRawMin, V.r_SCL_LIT_InRawMax,
                          V.r_SCL_LIT_InEUMin, V.r_SCL_LIT_InEUMax)
         V.r_LIT_001 = _hll_LIT.execute(_scl_LIT.r_Out, 0.0, 100.0)
 
     # Temperatura de Aceite (TIT_01)
-    if "r_Local_4_I_Ch2Data" in active_daq_vars and "r_T_Oil_C" not in V.instrument_overrides:
+    if "r_Local_4_I_Ch2Data" in active_daq_vars and V.source_is_free("r_T_Oil_C"):
         _scl_TIT.execute(V.r_Local_4_I_Ch2Data,
                          V.r_SCL_TIT_InRawMin, V.r_SCL_TIT_InRawMax,
                          V.r_SCL_TIT_InEUMin, V.r_SCL_TIT_InEUMax)
@@ -414,7 +465,7 @@ def p02_entradas():
 
     # Flujo Transmisor Gas (selector Vortex / Wedge / MV)
     gas_input_var = "r_Local_4_I_Ch3Data" if V.b_Sw_Wedge_Gas else "r_Local_2_I_Ch2Data"
-    if gas_input_var in active_daq_vars and "r_Transmisor_Gas" not in V.instrument_overrides:
+    if gas_input_var in active_daq_vars and V.source_is_free("r_Transmisor_Gas"):
         if V.b_Sw_Wedge_Gas:
             gas_input = V.r_Local_4_I_Ch3Data
         else:
@@ -425,21 +476,21 @@ def p02_entradas():
         V.r_Transmisor_Gas = _hll_VORTEX_Q.execute(_scl_VORTEX_Q.r_Out, 0.0, 10000.0)
 
     # Presión de Gas (PT_01)
-    if "r_Local_4_I_Ch4Data" in active_daq_vars and "r_P_Gas" not in V.instrument_overrides:
+    if "r_Local_4_I_Ch4Data" in active_daq_vars and V.source_is_free("r_P_Gas"):
         _scl_PT.execute(V.r_Local_4_I_Ch4Data,
                         V.r_SCL_PT_InRawMin, V.r_SCL_PT_InRawMax,
                         V.r_SCL_PT_InEUMin, V.r_SCL_PT_InEUMax)
         V.r_P_Gas = _hll_PT.execute(_scl_PT.r_Out, 0.0, 1000.0)
 
     # Temperatura de Gas (TIT_02)
-    if "r_Local_4_I_Ch5Data" in active_daq_vars and "r_T_Gas" not in V.instrument_overrides:
+    if "r_Local_4_I_Ch5Data" in active_daq_vars and V.source_is_free("r_T_Gas"):
         _scl_VORTEX_T.execute(V.r_Local_4_I_Ch5Data,
                               V.r_SCL_VORTEX_T_01_InRawMin, V.r_SCL_VORTEX_T_01_InRawMax,
                               V.r_SCL_VORTEX_T_01_InEUMin, V.r_SCL_VORTEX_T_01_InEUMax)
         V.r_T_Gas = _hll_VORTEX_T.execute(_scl_VORTEX_T.r_Out, 0.0, 300.0)
 
     # Water Cut (WC)
-    if "r_Local_4_I_Ch7Data" in active_daq_vars and "r_WC" not in V.instrument_overrides:
+    if "r_Local_4_I_Ch7Data" in active_daq_vars and V.source_is_free("r_WC"):
         _scl_WC.execute(V.r_Local_4_I_Ch7Data,
                         V.r_SCL_WC_InRawMin, V.r_SCL_WC_InRawMax,
                         V.r_SCL_WC_InEUMin, V.r_SCL_WC_InEUMax)
@@ -452,28 +503,28 @@ def p02_entradas():
     V.r_Q_DIL_MEDIDO = getattr(V, "Coriolis_Vol_flow_Rate", 0.0)
 
     # Flujo Laminar Alta (FT_01 / PDT_01)
-    if "r_Local_2_I_Ch1Data" in active_daq_vars and "r_PDT_01" not in V.instrument_overrides:
+    if "r_Local_2_I_Ch1Data" in active_daq_vars and V.source_is_free("r_PDT_01"):
         _scl_FT_01.execute(V.r_Local_2_I_Ch1Data,
                            V.r_SCL_FT_01_InRawMin, V.r_SCL_FT_01_InRawMax,
                            V.r_SCL_FT_01_InEUMin, V.r_SCL_FT_01_InEUMax)
         V.r_PDT_01 = _hll_FT_01.execute(_scl_FT_01.r_Out, 0.0, 2000.0)
 
     # Flujo Wedge (FT_02 / PDT_02)
-    if "r_Local_4_I_Ch0Data" in active_daq_vars and "r_PDT_02" not in V.instrument_overrides:
+    if "r_Local_4_I_Ch0Data" in active_daq_vars and V.source_is_free("r_PDT_02"):
         _scl_FT_02.execute(V.r_Local_4_I_Ch0Data,
                            V.r_SCL_FT_02_InRawMin, V.r_SCL_FT_02_InRawMax,
                            V.r_SCL_FT_02_InEUMin, V.r_SCL_FT_02_InEUMax)
         V.r_PDT_02 = _hll_FT_02.execute(_scl_FT_02.r_Out, 0.0, 2000.0)
 
     # Flujo Laminar Baja (FT_04 / PDT_03)
-    if "r_Local_2_I_Ch3Data" in active_daq_vars and "r_PDT_03" not in V.instrument_overrides:
+    if "r_Local_2_I_Ch3Data" in active_daq_vars and V.source_is_free("r_PDT_03"):
         _scl_FT_04.execute(V.r_Local_2_I_Ch3Data,
                            V.r_SCL_FT_04_InRawMin, V.r_SCL_FT_04_InRawMax,
                            V.r_SCL_FT_04_InEUMin, V.r_SCL_FT_04_InEUMax)
         V.r_PDT_03 = _hll_FT_04.execute(_scl_FT_04.r_Out, 0.0, 1000.0)
 
-    # Presión de Aceite (PT_02 / P_Oil) — omitir si HART FIT-02 está activo
-    if not V.b_habilitar_F_HART and "r_P_Oil" not in V.instrument_overrides:
+    # Presión de Aceite (PT_02 / P_Oil) — omitir si HART es dueño vigente de la variable
+    if V.source_is_free("r_P_Oil") and not V.b_habilitar_F_HART:
         _scl_DP_01.execute(V.r_Local_4_I_Ch1Data,
                            V.r_SCL_DP_01_InRawMin, V.r_SCL_DP_01_InRawMax,
                            V.r_SCL_DP_01_InEUMin, V.r_SCL_DP_01_InEUMax)

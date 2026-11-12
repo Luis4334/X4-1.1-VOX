@@ -655,7 +655,7 @@ def _load_daq_channels_from_db():
                 except Exception:
                     pass
         
-        if new_map:
+        if rows is not None:
             import fase2_entradas as _f2
             
             # Actualizar en el módulo importado por Flask
@@ -683,11 +683,50 @@ def _load_daq_channels_from_db():
     except Exception as e:
         logger.error(f"⚠️ Error cargando canales de la BD: {e}")
 
+def _ensure_daq_ao_table():
+    """Crea la tabla daq_ao_config si no existe y asegura que tenga los 2 canales M-7026 por defecto."""
+    db_exec("""
+        CREATE TABLE IF NOT EXISTS daq_ao_config (
+            channel_addr INT PRIMARY KEY,
+            v_name VARCHAR(64) NOT NULL,
+            description VARCHAR(128) NOT NULL,
+            scale_min FLOAT DEFAULT 4000.0,
+            scale_max FLOAT DEFAULT 20000.0,
+            enabled TINYINT(1) DEFAULT 1,
+            modbus_addr INT DEFAULT 32,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+    """, fetch=False)
+    rows = db_exec("SELECT * FROM daq_ao_config ORDER BY channel_addr")
+    if not rows:
+        db_exec("""
+            INSERT IGNORE INTO daq_ao_config
+                (channel_addr, v_name, description, scale_min, scale_max, enabled, modbus_addr)
+            VALUES
+                (0, 'r_Local_2_O_Ch0Data', 'LCV-01 Válvula Nivel   [AO CH0]', 4000.0, 20000.0, 1, 32),
+                (1, 'r_Local_2_O_Ch1Data', 'PCV-01 Válvula Presión [AO CH1]', 4000.0, 20000.0, 1, 33)
+        """, fetch=False)
+        rows = db_exec("SELECT * FROM daq_ao_config ORDER BY channel_addr")
+    else:
+        updated_any = False
+        for r in rows:
+            ch = int(r.get("channel_addr", 0))
+            mb = r.get("modbus_addr")
+            if ch in (0, 1) and (mb is None or int(mb) == ch):
+                new_mb = ch + 32
+                db_exec("UPDATE daq_ao_config SET modbus_addr=%s WHERE channel_addr=%s", (new_mb, ch), fetch=False)
+                r["modbus_addr"] = new_mb
+                updated_any = True
+        if updated_any:
+            logger.info("🔧 DAQ AO: modbus_addr normalizado a 32 (0x0020) y 33 (0x0021) para M-7026")
+    return rows
+
+
 def _load_daq_ao_from_db():
     """Lee la tabla daq_ao_config y aplica los parámetros a fase8_salidas."""
     try:
         import sys
-        rows = db_exec("SELECT * FROM daq_ao_config ORDER BY channel_addr")
+        rows = _ensure_daq_ao_table()
         if not rows:
             logger.info("🔌 DAQ AO: usando mapa por defecto (tabla vacía)")
             return
@@ -697,7 +736,7 @@ def _load_daq_ao_from_db():
             if r.get("enabled", 1):
                 phys_addr = r.get("modbus_addr")
                 if phys_addr is None:
-                    phys_addr = r["channel_addr"]
+                    phys_addr = int(r["channel_addr"]) + 32
                 new_map.append((
                     r["v_name"],
                     int(phys_addr),
@@ -706,16 +745,18 @@ def _load_daq_ao_from_db():
                     r["description"]
                 ))
         
-        if new_map:
-            import fase8_salidas as _f8
+        if rows is not None:
+            import fase8_salidas as _f8_cfg
             
             # Actualizar en el módulo importado por Flask
-            _f8._OUTPUT_MAP = new_map
+            _f8_cfg._OUTPUT_MAP = new_map
+            _f8_cfg.force_ao_resync()
             
             # Actualizar en el módulo importado por ScanEngine
             _f8_se = sys.modules.get('fase8_salidas')
             if _f8_se:
                 _f8_se._OUTPUT_MAP = new_map
+                _f8_se.force_ao_resync()
             
             logger.info(f"✅ DAQ AO cargados/actualizados de BD: {new_map}")
     except Exception as e:
@@ -1305,6 +1346,11 @@ def post_pid(tag):
              V.r_LEVEL_PID_03_KI, V.r_LEVEL_PID_03_KD, "LIC-01"),
             fetch=False
         )
+        try:
+            import fase8_salidas as _f8_pid
+            _f8_pid.force_ao_resync()
+        except Exception:
+            pass
         return jsonify({"ok": True, "instrumento": "LIC-01",
                         "b_MAN_LC": V.b_MAN_LC, "SP": V.r_LEVEL_PID_SP})
 
@@ -1325,6 +1371,11 @@ def post_pid(tag):
              V.r_PRESS_PID_03_KI, V.r_PRESS_PID_03_KD, "PIC-01"),
             fetch=False
         )
+        try:
+            import fase8_salidas as _f8_pid
+            _f8_pid.force_ao_resync()
+        except Exception:
+            pass
         return jsonify({"ok": True, "instrumento": "PIC-01",
                         "b_MAN_PC": V.b_MAN_PC, "SP": V.r_PRESS_PID_SP})
 
@@ -2151,6 +2202,10 @@ def _sync_daq_hart_enabled_state(instrumento, modo_manual):
             pass
 
     if uses_modbus_rtu:
+        # No desactivar is_process_var en BD al pasar a Manual: V.instrument_overrides tiene
+        # prioridad sobre Modbus RTU, y al volver a Automático retomará la lectura Modbus sin perderse.
+        return
+    if False and uses_modbus_rtu:
         # Si la fuente es Modbus RTU y se pone en MANUAL, limpiar la asignación de proceso
         if modo_manual:
             try:
@@ -2165,6 +2220,12 @@ def _sync_daq_hart_enabled_state(instrumento, modo_manual):
                 logger.warning(f"[Sync] Error limpiando Modbus RTU para {instrumento}: {e_mb}")
         # Si pasa a Automático desde Modbus RTU, no tocar HART/DAQ — el poller sigue inyectando
         return
+
+    # ── HART / DAQ: ya NO se activan/desactivan canales al cambiar Manual/Auto ─────────
+    # Todos los escritores (HART, DAQ, fases del scan) respetan V.instrument_overrides, por lo que
+    # el modo Manual gobierna por sí solo y Auto simplemente libera el override. Antes, volver a
+    # Auto rehabilitaba el DAQ y dejaba HART apagado, generando dos fuentes en conflicto (parpadeo 37/0).
+    return
 
     # ── Determinar si el tag está usando HART o DAQ actualmente ──────────────
     uses_hart = False
@@ -2305,7 +2366,16 @@ def _apply_manual_override(instrumento, modo_manual, valor_manual):
     if tag:
         if not hasattr(V, 'instrument_overrides'):
             V.instrument_overrides = {}
-        if modo_manual and valor_manual is not None:
+        if modo_manual:
+            val_to_use = valor_manual if valor_manual is not None else getattr(V, tag, 0.0)
+            try:
+                val_f = float(val_to_use)
+                V.instrument_overrides[tag] = val_f
+                if hasattr(V, tag):
+                    setattr(V, tag, val_f)
+            except Exception:
+                pass
+        elif False and modo_manual and valor_manual is not None:
             try:
                 val_f = float(valor_manual)
                 V.instrument_overrides[tag] = val_f
@@ -2316,7 +2386,7 @@ def _apply_manual_override(instrumento, modo_manual, valor_manual):
         else:
             V.instrument_overrides.pop(tag, None)
             if hasattr(V, tag):
-                setattr(V, tag, 0.0)
+                pass  # Auto: solo se libera el override; la fuente activa (HART/Modbus/DAQ) repone el valor real. No se fuerza 0.0.
 
 
 
@@ -3168,7 +3238,7 @@ def daq_live():
     _V_plc      = _f2.V
     snapshot     = getattr(_V_plc, "_daq_channel_snapshot", None)
     last_success = getattr(_V_plc, "_daq_last_success", None)
-    STALE_LIMIT  = 5.0
+    STALE_LIMIT  = 15.0
 
     if last_success is None:
         data_age_s = 0.0
@@ -3177,7 +3247,9 @@ def daq_live():
         data_age_s = _time.monotonic() - last_success
         stale      = data_age_s > STALE_LIMIT
 
-    connected = (not _V_plc.b_Error_DAQ) and (not stale)
+    port_open = _mdaq.check_port_status()
+    slave_responding = bool(getattr(_mdaq, "_slave_responding", False)) and (not _V_plc.b_Error_DAQ) and (not stale)
+    connected = port_open
 
     # Si no hay snapshot todavía, construirlo desde el mapa de canales
     if not snapshot:
@@ -3188,7 +3260,7 @@ def daq_live():
         ]
 
     # Si los datos son stale, marcar todos como open-wire
-    if stale:
+    if stale and _f2._INPUT_MAP:
         snapshot = [dict(ch=c["ch"], var=c.get("var",""), desc=c.get("desc",""),
                          raw=None, ma=None, open_wire=True) for c in snapshot]
         _V_plc.b_Error_DAQ = True
@@ -3201,9 +3273,11 @@ def daq_live():
         last_error = f"Sin datos hace {round(data_age_s, 1)} s"
 
     import fase8_salidas as _f8
+            # ao_list
     ao_channels = []
     for (var_name, modbus_addr, scale_min, scale_max, desc) in getattr(_f8, '_OUTPUT_MAP', []):
-        val_raw = float(getattr(_V_plc, var_name, scale_min) or scale_min)
+        val_internal = float(getattr(_V_plc, var_name, scale_min) or scale_min)
+        val_raw = float(_f8._eu_to_raw_m7026(val_internal, scale_min, scale_max, var_name=var_name))
         val_eu = 0.0
         if scale_max > scale_min:
             val_eu = (val_raw - scale_min) / (scale_max - scale_min) * 100.0
@@ -3214,11 +3288,18 @@ def daq_live():
             "desc": desc,
             "val_eu": round(val_eu, 2),
             "val_raw": round(val_raw, 1),
+            "val_ma": round(4.0 + (val_eu / 100.0) * 16.0, 2),
+            "addr": modbus_addr,
+            "tx_ok": (getattr(_V_plc, "_daq_ao_status", {}) or {}).get(var_name, {}).get("ok"),
+            "tx_error": (getattr(_V_plc, "_daq_ao_status", {}) or {}).get(var_name, {}).get("error", ""),
+            "tx_ts": (getattr(_V_plc, "_daq_ao_status", {}) or {}).get(var_name, {}).get("ts", ""),
             "addr": modbus_addr
         })
 
     return jsonify({
-        "connected":   connected,
+        "connected":        connected,
+        "port_open":        port_open,
+        "slave_responding": slave_responding,
         "stale":       stale,
         "data_age_s":  round(data_age_s, 1),
         "port":        _mdaq.DAQ_PORT,
@@ -3359,6 +3440,15 @@ def daq_save_config():
                     placeholders = ",".join(["%s"] * len(hart_types))
                     db_exec(f"UPDATE hart_channel_config SET enabled = 0 WHERE instrument_type IN ({placeholders})", hart_types, fetch=False)
                     disabled_msg = f"Se deshabilitó HART ({', '.join(hart_types)}) para {tag}."
+                # Liberar caché de propiedad HART/Modbus y restaurar Modo Automático para este tag
+                for _vn, _lbl, _t, _dch, _ht in _PROCESS_VARS_FULL:
+                    if _t == tag or _dch == daq_v_name:
+                        if hasattr(V, "release_auto_source"):
+                            V.release_auto_source(_vn)
+                        if hasattr(V, "instrument_overrides"):
+                            V.instrument_overrides.pop(_vn, None)
+                        db_exec("UPDATE modbus_rtu_variables SET is_process_var=0 WHERE var_name=%s", (_vn,), fetch=False)
+                db_exec("UPDATE tabla_configuracion_alarma SET modo_manual=0, valor_manual=NULL WHERE instrumento=%s OR UPPER(instrumento)=%s", (tag, tag.upper()), fetch=False)
 
     return jsonify({"ok": True, "channel_addr": d["channel_addr"], "message": disabled_msg})
 
@@ -3388,7 +3478,7 @@ def daq_scl_map():
 @app.route("/api/daq/ao_config", methods=["GET"])
 def daq_get_ao_config():
     """Lee la configuración de canales AO desde la BD (tabla daq_ao_config)."""
-    rows = db_exec("SELECT * FROM daq_ao_config ORDER BY channel_addr")
+    rows = _ensure_daq_ao_table()
     return jsonify(rows or [])
 
 @app.route("/api/daq/ao_config", methods=["POST"])
@@ -3397,6 +3487,7 @@ def daq_save_ao_config():
     Guarda (UPSERT) la configuración de un canal AO en la BD.
     Payload: { channel_addr, v_name, description, scale_min, scale_max, enabled, modbus_addr }
     """
+    _ensure_daq_ao_table()
     d = request.get_json() or {}
     required = ["channel_addr", "v_name", "description"]
     if not all(k in d for k in required):
@@ -3435,7 +3526,7 @@ def daq_save_ao_config():
 @app.route("/api/daq/connection", methods=["GET"])
 def daq_get_connection():
     """Devuelve la configuración de conexión guardada en BD."""
-    import python_migration.modbus_daq as _mdaq
+    import modbus_daq as _mdaq
     rows = db_exec("SELECT * FROM daq_connection_config WHERE id=1")
     if rows:
         return jsonify(rows[0])
@@ -3455,7 +3546,7 @@ def daq_save_connection():
     3. Fuerza reconexion limpia con cooldown = 0
     """
     import sys
-    import python_migration.modbus_daq as _mdaq1
+    import modbus_daq as _mdaq1
     d = request.get_json() or {}
 
     port     = str(d.get("port",     _mdaq1.DAQ_PORT)).upper()
@@ -3537,6 +3628,113 @@ def post_daq_reboot():
 
 
 # ─────────────────────────────────────────────────────────────
+@app.route("/api/daq/test", methods=["POST"])
+def post_daq_test():
+    """
+    Diagnosticador de conexión de la interfaz Config AI/AO/DI/DO:
+    1. Prueba abrir el puerto COM físico usando el pool compartido (sin cerrarlo a otros módulos).
+    2. Opcionalmente hace un sondeo rápido al Slave ID configurado en los canales AI activos
+       (probando FC4 Input Registers y FC3 Holding Registers) para distinguir entre:
+       - Puerto COM abierto OK + Slave respondiendo
+       - Puerto COM abierto OK + Slave/Address sin respuesta
+       - Puerto COM inaccesible / en error
+    """
+    import time as _time
+    import modbus_daq as _mdaq
+    import fase2_entradas as _f2
+    from modbus_pool import get_or_create_modbus_client, get_port_lock, get_port_error
+
+    d = request.get_json() or {}
+    port     = str(d.get("port",     _mdaq.DAQ_PORT)).upper()
+    baudrate = int(d.get("baudrate", _mdaq.DAQ_BAUDRATE))
+    slave_id = int(d.get("slave_id", _mdaq.DAQ_SLAVE_ID))
+
+    t0 = _time.monotonic()
+    client = get_or_create_modbus_client(port, baudrate)
+    port_lock = get_port_lock(port, baudrate)
+    if client is None or port_lock is None:
+        err = get_port_error(port, baudrate) or f"No se pudo abrir {port} @ {baudrate} bps"
+        return jsonify({
+            "connected":        False,
+            "port_open":        False,
+            "slave_responding": False,
+            "port":             port,
+            "baudrate":         baudrate,
+            "slave_id":         slave_id,
+            "latency_ms":       None,
+            "error":            err,
+            "message":          f"🔴 Puerto {port} inaccesible: {err}",
+        })
+
+    # El puerto COM físico está abierto
+    input_map = list(getattr(_f2, "_INPUT_MAP", []))
+    if input_map:
+        addrs = [int(a) for (_, a, _, _) in input_map]
+        start_addr = min(addrs)
+        count = max(1, (max(addrs) - start_addr) + 1)
+    else:
+        start_addr = 32
+        count = 2
+
+    slave_ok = False
+    fc_used = None
+    regs = []
+    slave_err = None
+
+    acquired = port_lock.acquire(timeout=1.5)
+    if acquired:
+        try:
+            res3 = client.read_holding_registers(address=32, count=2, slave=slave_id)
+            if not res3.isError():
+                slave_ok = True
+                fc_used = "FC3 (AO Holding Regs 32..33)"
+                regs = list(res3.registers)
+            else:
+                res = client.read_input_registers(address=start_addr, count=count, slave=slave_id)
+                if not res.isError():
+                    slave_ok = True
+                    fc_used = "FC4 (Input Registers)"
+                    regs = list(res.registers)
+                else:
+                    slave_err = f"Sin respuesta en Slave ID={slave_id} (reg 32..33 / {start_addr}..{start_addr+count-1})"
+        except Exception as exc:
+            slave_err = str(exc)
+        finally:
+            port_lock.release()
+    else:
+        slave_err = f"Puerto {port} abierto (bus ocupado por otra lectura en este instante)"
+
+    latency_ms = round((_time.monotonic() - t0) * 1000, 1)
+
+    if port == _mdaq.DAQ_PORT and baudrate == _mdaq.DAQ_BAUDRATE:
+        _mdaq._port_open = True
+        if slave_ok:
+            _mdaq.mark_slave_ok()
+        elif slave_err:
+            _mdaq.mark_slave_no_response(slave_err)
+
+    if slave_ok:
+        msg = f"✅ Puerto {port} abierto OK ({latency_ms} ms) — Slave ID {slave_id} respondió vía {fc_used}: {regs}"
+    else:
+        msg = f"🟢 Puerto {port} abierto y disponible ({latency_ms} ms) — ⚠️ {slave_err}"
+
+    return jsonify({
+        "connected":        True,
+        "port_open":        True,
+        "slave_responding": slave_ok,
+        "port":             port,
+        "baudrate":         baudrate,
+        "slave_id":         slave_id,
+        "start_addr":       start_addr,
+        "count":            count,
+        "fc_used":          fc_used,
+        "registers":        regs,
+        "latency_ms":       latency_ms,
+        "error":            slave_err,
+        "message":          msg,
+    })
+
+
 # API HART — Configuración y Estado en Tiempo Real
 # ─────────────────────────────────────────────────────────────
 
@@ -3643,6 +3841,51 @@ def get_hart_channels_config():
     rows = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx")
     return jsonify(rows or [])
 
+def _hart_disable_conflicting_daq(channel_idx):
+    """
+    Exclusión mutua de fuentes: si el canal HART `channel_idx` queda habilitado, se deshabilitan
+    los canales DAQ (4-20 mA) que alimentan las MISMAS variables de proceso (según _INSTRUMENT_MAPPING).
+    Evita que DAQ y HART escriban la misma variable a la vez (parpadeo de valores).
+    Retorna la lista de canales DAQ deshabilitados.
+    """
+    disabled = []
+    try:
+        rows = db_exec(
+            "SELECT instrument_type, enabled FROM hart_channel_config WHERE channel_idx=%s",
+            (int(channel_idx),)
+        )
+        if not rows or not rows[0].get("enabled"):
+            return disabled
+        inst_type = rows[0].get("instrument_type") or "NONE"
+        daq_vars = []
+        for _tag, _m in _INSTRUMENT_MAPPING.items():
+            if inst_type in _m.get("hart", []):
+                daq_vars.extend(_m.get("daq", []))
+        daq_vars = sorted(set(daq_vars))
+        if daq_vars:
+            ph = ",".join(["%s"] * len(daq_vars))
+            db_exec(
+                f"UPDATE daq_channel_config SET enabled=0 WHERE v_name IN ({ph}) AND enabled=1",
+                daq_vars, fetch=False
+            )
+            _load_daq_channels_from_db()
+            disabled = daq_vars
+            logger.info(f"[HART] Canal {channel_idx} ({inst_type}) habilitado -> DAQ deshabilitado: {daq_vars}")
+        # Liberar también asignaciones Modbus RTU y modo manual de las variables que inyecta este rol HART
+        for _vn, _lbl, _t, _dch, _ht in _PROCESS_VARS_FULL:
+            if inst_type in (_ht or []):
+                if hasattr(V, "release_auto_source"):
+                    V.release_auto_source(_vn, "modbus")
+                if hasattr(V, "instrument_overrides"):
+                    V.instrument_overrides.pop(_vn, None)
+                db_exec("UPDATE modbus_rtu_variables SET is_process_var=0 WHERE var_name=%s", (_vn,), fetch=False)
+                if _t:
+                    db_exec("UPDATE tabla_configuracion_alarma SET modo_manual=0, valor_manual=NULL WHERE instrumento=%s OR UPPER(instrumento)=%s", (_t, _t.upper()), fetch=False)
+    except Exception as e:
+        logger.warning(f"[HART] No se pudo deshabilitar DAQ conflictivo para canal {channel_idx}: {e}")
+    return disabled
+
+
 @app.route("/api/hart/config/channels", methods=["POST"])
 def save_hart_channel_config():
     """
@@ -3705,6 +3948,7 @@ def save_hart_channel_config():
     )
     return jsonify({
         "ok": True,
+        "daq_disabled":        _hart_disable_conflicting_daq(d["channel_idx"]),
         "channel_idx":         d["channel_idx"],
         "hart_device_index":   dev_index,
         "hart_device_address": hart_addr,
@@ -4247,15 +4491,21 @@ def modbus_rtu_save_variables(cmd_id):
                     if not hasattr(V, "instrument_overrides"):
                         V.instrument_overrides = {}
                     V.instrument_overrides.pop(var_name, None)
+                    if hasattr(V, "release_auto_source"):
+                        V.release_auto_source(var_name, "hart")
 
                     cross_messages.append(
                         f"{tag_for_var}: fuente → Modbus RTU | HART/DAQ deshabilitados | Modo Automático restaurado"
                     )
 
             elif not is_pv and var_name:
-                # Si se quitó is_process_var, limpiar el override de esa variable
+                # Si se quitó is_process_var, limpiar el override y propiedad Modbus de esa variable
+                if hasattr(V, "release_auto_source"):
+                    V.release_auto_source(var_name, "modbus")
                 if hasattr(V, "instrument_overrides"):
                     V.instrument_overrides.pop(var_name, None)
+                    if hasattr(V, "release_auto_source"):
+                        V.release_auto_source(var_name, "hart")
 
         return jsonify({"ok": True, "messages": cross_messages})
     except Exception as e:
@@ -4503,7 +4753,7 @@ def modbus_rtu_poll_command(cmd_id):
     parity   = str(dev.get("parity", "N"))
     stopbits = int(dev.get("stopbits", 1))
 
-    result = _read_modbus_command_sync(port, baudrate, cmd, parity=parity, stopbits=stopbits)
+    result = _read_modbus_command_persistent(port, baudrate, cmd, parity=parity, stopbits=stopbits)
 
     # Actualizar caché
     with _MODBUS_CMD_LOCK:
@@ -4558,59 +4808,97 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
         return result
 
     try:
+        _time.sleep(0.005)  # Pausa de guarda RS-485 (5 ms > 3.5 chars a 9600 bps)
         parsed_values = []
         t0 = _time.monotonic()
         any_success = False
-        for v_idx in range(num_vars):
-            start_addr = mb_addr + v_idx * regs_per_var
+
+        # Optimización de bus RS-485: si son registros FC3/FC4 contiguos, leer todo el bloque
+        # en UNA SOLA petición Modbus en vez de N peticiones separadas (reduce ocupación del bus 3x).
+        if fc_num in (3, 4) and num_vars > 1 and reg_count == num_vars * regs_per_var:
             try:
                 try:
-                    if fc_num == 1:
-                        resp = client.read_coils(start_addr, count=regs_per_var, slave=slave_id)
-                    elif fc_num == 2:
-                        resp = client.read_discrete_inputs(start_addr, count=regs_per_var, slave=slave_id)
-                    elif fc_num == 4:
-                        resp = client.read_input_registers(start_addr, count=regs_per_var, slave=slave_id)
+                    if fc_num == 4:
+                        resp_blk = client.read_input_registers(mb_addr, count=reg_count, slave=slave_id)
                     else:
-                        resp = client.read_holding_registers(start_addr, count=regs_per_var, slave=slave_id)
+                        resp_blk = client.read_holding_registers(mb_addr, count=reg_count, slave=slave_id)
                 except TypeError:
-                    # Fallback pymodbus < 3.0 (parámetro 'unit')
-                    if fc_num == 1:
-                        resp = client.read_coils(start_addr, count=regs_per_var, unit=slave_id)
-                    elif fc_num == 2:
-                        resp = client.read_discrete_inputs(start_addr, count=regs_per_var, unit=slave_id)
-                    elif fc_num == 4:
-                        resp = client.read_input_registers(start_addr, count=regs_per_var, unit=slave_id)
+                    if fc_num == 4:
+                        resp_blk = client.read_input_registers(mb_addr, count=reg_count, unit=slave_id)
                     else:
-                        resp = client.read_holding_registers(start_addr, count=regs_per_var, unit=slave_id)
+                        resp_blk = client.read_holding_registers(mb_addr, count=reg_count, unit=slave_id)
 
-                if resp is None:
-                    result["error"] = f"Timeout en {port} Slave {slave_id} Addr {start_addr}"
-                    parsed_values.append(None)
-                elif hasattr(resp, 'isError') and resp.isError():
-                    result["error"] = f"Modbus Error: {resp}"
-                    logger.debug(f"[ModbusRTU] Error: {port} slave={slave_id} addr={start_addr} -> {resp}")
-                    parsed_values.append(None)
-                elif fc_num in (1, 2):
-                    bits = getattr(resp, 'bits', [])
-                    val = int(bits[0]) if bits else None
-                    parsed_values.append(val)
-                    any_success = True
+                if resp_blk is not None and not (hasattr(resp_blk, 'isError') and resp_blk.isError()):
+                    all_regs = list(getattr(resp_blk, 'registers', []))
+                    if len(all_regs) >= reg_count:
+                        for v_idx in range(num_vars):
+                            sub_regs = all_regs[v_idx * regs_per_var : (v_idx + 1) * regs_per_var]
+                            val = _apply_swap_code(sub_regs, swap_code, regs_per_var)
+                            parsed_values.append(val)
+                        any_success = True
+                        logger.info(f"[ModbusRTU] ✅ Bloque OK {port} slave={slave_id} addr={mb_addr}..{mb_addr+reg_count-1} -> {parsed_values}")
                 else:
-                    regs = list(getattr(resp, 'registers', []))
-                    val = _apply_swap_code(regs, swap_code, regs_per_var)
-                    logger.info(f"[ModbusRTU] ✅ {port} slave={slave_id} addr={start_addr} regs={regs} -> {val} ({swap_code})")
-                    parsed_values.append(val)
-                    any_success = True
-            except Exception as e_v:
-                parsed_values.append(None)
-                result["error"] = str(e_v)
-                logger.debug(f"[ModbusRTU] Error leyendo var {v_idx}: {e_v}")
-                # Si hay excepción de comunicación, invalidar cliente para reconexión
-                if any(kw in str(e_v).lower() for kw in ('permission', 'access', 'closed', 'not connected', 'invalid')):
+                    result["error"] = f"Sin respuesta en {port} Slave {slave_id} Addr {mb_addr}"
+                    parsed_values = [None] * num_vars
+            except Exception as e_blk:
+                result["error"] = str(e_blk)
+                parsed_values = [None] * num_vars
+                if any(kw in str(e_blk).lower() for kw in ('permission', 'access', 'closed', 'not connected', 'invalid')):
                     _invalidate_modbus_client(port, baudrate, parity, stopbits)
-                    result["error"] = f"Conexión perdida en {port} — reconectando en próximo ciclo"
-                    break
+
+        if not parsed_values:
+            for v_idx in range(num_vars):
+                start_addr = mb_addr + v_idx * regs_per_var
+                try:
+                    if v_idx > 0:
+                        _time.sleep(0.005)
+                    try:
+                        if fc_num == 1:
+                            resp = client.read_coils(start_addr, count=regs_per_var, slave=slave_id)
+                        elif fc_num == 2:
+                            resp = client.read_discrete_inputs(start_addr, count=regs_per_var, slave=slave_id)
+                        elif fc_num == 4:
+                            resp = client.read_input_registers(start_addr, count=regs_per_var, slave=slave_id)
+                        else:
+                            resp = client.read_holding_registers(start_addr, count=regs_per_var, slave=slave_id)
+                    except TypeError:
+                        # Fallback pymodbus < 3.0 (parámetro 'unit')
+                        if fc_num == 1:
+                            resp = client.read_coils(start_addr, count=regs_per_var, unit=slave_id)
+                        elif fc_num == 2:
+                            resp = client.read_discrete_inputs(start_addr, count=regs_per_var, unit=slave_id)
+                        elif fc_num == 4:
+                            resp = client.read_input_registers(start_addr, count=regs_per_var, unit=slave_id)
+                        else:
+                            resp = client.read_holding_registers(start_addr, count=regs_per_var, unit=slave_id)
+
+                    if resp is None:
+                        result["error"] = f"Timeout en {port} Slave {slave_id} Addr {start_addr}"
+                        parsed_values.append(None)
+                    elif hasattr(resp, 'isError') and resp.isError():
+                        result["error"] = f"Modbus Error: {resp}"
+                        logger.debug(f"[ModbusRTU] Error: {port} slave={slave_id} addr={start_addr} -> {resp}")
+                        parsed_values.append(None)
+                    elif fc_num in (1, 2):
+                        bits = getattr(resp, 'bits', [])
+                        val = int(bits[0]) if bits else None
+                        parsed_values.append(val)
+                        any_success = True
+                    else:
+                        regs = list(getattr(resp, 'registers', []))
+                        val = _apply_swap_code(regs, swap_code, regs_per_var)
+                        logger.info(f"[ModbusRTU] ✅ {port} slave={slave_id} addr={start_addr} regs={regs} -> {val} ({swap_code})")
+                        parsed_values.append(val)
+                        any_success = True
+                except Exception as e_v:
+                    parsed_values.append(None)
+                    result["error"] = str(e_v)
+                    logger.debug(f"[ModbusRTU] Error leyendo var {v_idx}: {e_v}")
+                    # Si hay excepción de comunicación, invalidar cliente para reconexión
+                    if any(kw in str(e_v).lower() for kw in ('permission', 'access', 'closed', 'not connected', 'invalid')):
+                        _invalidate_modbus_client(port, baudrate, parity, stopbits)
+                        result["error"] = f"Conexión perdida en {port} — reconectando en próximo ciclo"
+                        break
 
         latency = round((_time.monotonic() - t0) * 1000, 1)
         result["connected"]   = any_success
@@ -4641,11 +4929,18 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
                     # Inyectar en el objeto V si es variable de proceso
                     if is_pv and v_name:
                         try:
-                            setattr(V, v_name, float(val))
-                            overrides[v_name] = float(val)
+                            pass
+                            pass
                             if not hasattr(V, "instrument_overrides"):
                                 V.instrument_overrides = {}
-                            V.instrument_overrides[v_name] = float(val)
+                            pass
+                            fval = float(val)
+                            if hasattr(V, "modbus_values"):
+                                V.modbus_values[v_name] = fval
+                                V.modbus_last_write[v_name] = _time.monotonic()
+                            # Solo escribir en V si NO está en modo Manual (instrument_overrides)
+                            if v_name not in overrides:
+                                setattr(V, v_name, fval)
                             logger.debug(f"[ModbusRTU] Inyectado V.{v_name}={val} desde Modbus")
                         except Exception as e_inj:
                             logger.warning(f"[ModbusRTU] No se pudo inyectar V.{v_name}: {e_inj}")
@@ -4681,12 +4976,12 @@ def _ping_modbus_device(port, baudrate, slave_id, parity='N', stopbits=1):
     try:
         t0 = _time.monotonic()
         resp = None
-        for addr in [0, 1, 100, 250]:
+        for addr in [32, 0, 1, 100, 250]:
             try:
-                resp = client.read_holding_registers(addr, count=2, slave=slave_id)
+                resp = client.read_input_registers(addr, count=2, slave=slave_id)
                 if resp and not resp.isError():
                     break
-                resp = client.read_input_registers(addr, count=2, slave=slave_id)
+                resp = client.read_holding_registers(addr, count=2, slave=slave_id)
                 if resp and not resp.isError():
                     break
             except Exception:
@@ -4764,16 +5059,41 @@ def _modbus_rtu_background_poller():
                     res = _read_modbus_command_persistent(port, baudrate, cmd, parity=parity, stopbits=stopbits)
                     if res.get("connected"):
                         any_dev_connected = True
+                        with _MODBUS_CMD_LOCK:
+                            _MODBUS_CMD_VALUES[cmd_id] = {
+                                "connected":  True,
+                                "error":      "",
+                                "values":     res["values"],
+                                "latency_ms": res.get("latency_ms"),
+                                "ts":         res["ts"],
+                                "fail_count": 0,
+                            }
                     else:
                         last_error = res.get("error", "")
-                    with _MODBUS_CMD_LOCK:
-                        _MODBUS_CMD_VALUES[cmd_id] = {
-                            "connected":  res["connected"],
-                            "error":      res["error"],
-                            "values":     res["values"],
-                            "latency_ms": res.get("latency_ms"),
-                            "ts":         res["ts"]
-                        }
+                        with _MODBUS_CMD_LOCK:
+                            prev = _MODBUS_CMD_VALUES.get(cmd_id, {})
+                            fails = int(prev.get("fail_count", 0)) + 1
+                            if prev.get("connected") and fails < 3:
+                                # Conservar último valor y estado conectado ante un fallo aislado
+                                any_dev_connected = True
+                                _MODBUS_CMD_VALUES[cmd_id] = {
+                                    **prev,
+                                    "fail_count": fails,
+                                }
+                            else:
+                                _MODBUS_CMD_VALUES[cmd_id] = {
+                                    "connected":  False,
+                                    "error":      res["error"],
+                                    "values":     prev.get("values") or res["values"],
+                                    "latency_ms": res.get("latency_ms"),
+                                    "ts":         res["ts"],
+                                    "fail_count": fails,
+                                }
+
+                # Si los comandos apuntan a otro node_address (ej. Slave 6) que no respondió,
+                # pero el puerto COM del dispositivo está abierto, mantener el dispositivo conectado
+                if not any_dev_connected and _get_or_create_modbus_client(port, baudrate, parity, stopbits) is not None:
+                    any_dev_connected = True
 
                 with _MODBUS_RTU_STATUS_LOCK:
                     _MODBUS_RTU_STATUS[dev_id] = {

@@ -163,7 +163,7 @@ def f05c_wedge_laminar():
     overrides = getattr(V, 'instrument_overrides', {})
 
     # Las variables PDT_01, PDT_03, PDT_02 y P_Oil ya se escalan en fase2_entradas.py
-    # con su respectiva protección para HART y overrides manuales.
+    # con su respectiva protección para HART (V.source_is_free) y overrides manuales.
     
     # Nivel auxiliar / Simeflum
     if "r_nivel_aux" not in overrides and "r_DP_Simeflum" not in overrides:
@@ -173,7 +173,8 @@ def f05c_wedge_laminar():
                                   V.r_HLL_nivel_aux_LowLimit,
                                   V.r_HLL_nivel_aux_HighLimit)
         V.r_DP_Simeflum = _fb_HLL_nivel_aux.r_Out
-        V.r_nivel_aux   = V.r_DP_Simeflum
+        if V.source_is_free("r_nivel_aux"):  # si HART es dueño vigente, no se pisa con el DAQ
+            V.r_nivel_aux   = V.r_DP_Simeflum
 
 
 # ─────────────────────────────────────────────────────────────────────────────

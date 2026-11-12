@@ -1215,7 +1215,7 @@ const RangosPage = {
           Estás a punto de forzar el instrumento
           <strong style="color:#ffd040">{{ modalManual.instrumento }}</strong> en <strong style="color:#ff6b6b">Modo Manual</strong>.<br><br>
           <span style="font-size:12px;color:var(--text-secondary)">
-            Al confirmar, el sistema deshabilitará <b>automáticamente</b> este instrumento en <b>Config DAQ</b> o <b>Config HART</b> (según el protocolo que esté activo) para evitar conflictos de datos con las señales físicas.
+            Al confirmar y guardar, el sistema fijará el <b>Valor Manual</b> con máxima prioridad sobre cualquier comunicación automática (<b>HART, Modbus RTU o DAQ</b>). Cuando vuelvas a <b>Automático</b>, retomará la lectura en tiempo real de tu instrumento sin conflictos.
           </span>
         </div>
         <div class="modal-actions">
@@ -1315,6 +1315,10 @@ const RangosPage = {
     function confirmManual() {
       if (modalManual._row) {
         modalManual._row.modo_manual = 1;
+        if (modalManual._row.valor_manual === null || modalManual._row.valor_manual === '' || isNaN(modalManual._row.valor_manual)) {
+          const cur = fmtLive(modalManual._row);
+          modalManual._row.valor_manual = (cur !== '—' && !isNaN(parseFloat(cur))) ? parseFloat(cur) : 0;
+        }
       }
       modalManual.show = false;
     }
@@ -3199,6 +3203,11 @@ const DaqConfigPage = {
                           reconnecting ? 'bg-gray-600 cursor-wait' : 'bg-accent-blue hover:brightness-110']">
           {{ reconnecting ? '⏳ Reconectando...' : '🔄 Forzar Reconexión' }}
         </button>
+        <button @click="testConnection"
+                :disabled="testingPort"
+                class="px-3 py-1.5 bg-purple-700 hover:brightness-110 disabled:opacity-50 text-white text-xs font-bold rounded transition-all">
+          {{ testingPort ? '⏳ Probando COM...' : '🔌 Probar Puerto COM' }}
+        </button>
         <button @click="loadLive"
                 class="px-3 py-1.5 bg-gray-700 hover:brightness-110 text-white text-xs font-bold rounded transition-all">
           ↻ Leer Estado
@@ -3232,7 +3241,15 @@ const DaqConfigPage = {
           </span>
           <div class="flex-1 min-w-0">
             <div class="text-sm font-bold text-text-primary">
-              {{ live.connected ? '✅ DAQ Conectada' : live.stale ? '🟡 Sin Datos (Stale)' : '🔴 DAQ Desconectada' }}
+              {{ live.port_open ? ('✅ Puerto ' + (live.port || '') + ' Conectado (Abierto OK)') : '🔴 Puerto ' + (live.port || 'COM') + ' Desconectado' }}
+            </div>
+            <div class="text-xs mt-0.5 font-semibold"
+                 :class="live.slave_responding ? 'text-green-400' : (live.port_open ? 'text-yellow-400' : 'text-red-400')">
+              {{ live.slave_responding
+                  ? ('🟢 Slave ID ' + live.slave_id + ' respondiendo datos en canales configurados')
+                  : (live.port_open
+                      ? ('🟡 Puerto COM abierto — Sin respuesta de registros en Slave ID ' + live.slave_id)
+                      : '⚪ Sin comunicación serial') }}
             </div>
             <div class="text-xs text-text-secondary">
               Última lectura: {{ live.ts || '--' }}
@@ -3241,7 +3258,7 @@ const DaqConfigPage = {
               </span>
             </div>
             <!-- Mensaje de error -->
-            <div v-if="!live.connected && live.last_error"
+            <div v-if="(!live.connected || !live.slave_responding) && live.last_error"
                  class="text-xs text-red-400 mt-0.5 truncate" :title="live.last_error">
               ⚠ {{ live.last_error }}
             </div>
@@ -3538,7 +3555,9 @@ const DaqConfigPage = {
               <!-- Raw (mA) -->
               <td class="px-3 py-2 text-right font-mono">
                 <span class="text-accent-green font-bold">{{ ao.val_raw !== undefined && ao.val_raw !== null ? ao.val_raw.toFixed(0) : '4000' }}</span>
-                <div class="text-[10px] text-text-secondary mt-0.5">Raw</div>
+                <div class="text-[10px] text-text-secondary mt-0.5">{{ ao.val_ma !== undefined && ao.val_ma !== null ? ao.val_ma.toFixed(2) + ' mA' : 'Raw' }}</div>
+                <div v-if="ao.tx_ok === true" class="text-[10px] text-green-400 font-sans mt-0.5">✅ Enviado ({{ ao.tx_ts }})</div>
+                <div v-else-if="ao.tx_ok === false" class="text-[10px] text-red-400 font-sans mt-0.5" :title="ao.tx_error">⚠️ Sin resp. Modbus</div>
               </td>
               <!-- Apertura % -->
               <td class="px-3 py-2 text-right">
@@ -3594,7 +3613,7 @@ const DaqConfigPage = {
 
   setup() {
     const live = reactive({
-      connected: false, port: 'COM3', baudrate: 9600, slave_id: 1,
+      connected: false, port_open: false, slave_responding: false, port: 'COM3', baudrate: 9600, slave_id: 1,
       simulating: false, channels: [], ts: '--',
       last_error: '', retry_in_s: 0, stale: false, data_age_s: 0,
       ao_channels: [
@@ -3701,7 +3720,11 @@ const DaqConfigPage = {
           scale_max: dbCh.scale_max !== undefined ? dbCh.scale_max : 20000,
           enabled: dbCh.enabled !== undefined ? dbCh.enabled : 1,
           val_eu: liveCh.val_eu,
-          val_raw: liveCh.val_raw
+          val_raw: liveCh.val_raw,
+          val_ma: liveCh.val_ma,
+          tx_ok: liveCh.tx_ok,
+          tx_error: liveCh.tx_error,
+          tx_ts: liveCh.tx_ts
         };
       });
     });
@@ -3715,6 +3738,8 @@ const DaqConfigPage = {
       try {
         const d = await (await fetch('/api/daq/live')).json();
         live.connected = d.connected;
+        live.port_open = d.port_open ?? d.connected;
+        live.slave_responding = d.slave_responding ?? false;
         live.simulating = d.simulating;
         live.channels = d.channels;
         live.ao_channels = d.ao_channels || live.ao_channels;
@@ -3790,6 +3815,25 @@ const DaqConfigPage = {
     }
 
     const rebooting = ref(false);
+
+    const testingPort = ref(false);
+
+    async function testConnection() {
+      testingPort.value = true;
+      try {
+        const r = await fetch('/api/daq/test', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(connForm),
+        });
+        const d = await r.json();
+        showToast(d.message || (d.port_open ? '✅ Puerto COM abierto' : '❌ Error en puerto COM'), !!d.port_open);
+        await loadLive();
+      } catch (e) {
+        showToast('❌ Error de red al probar puerto COM', false);
+      } finally {
+        testingPort.value = false;
+      }
+    }
 
     async function rebootDaq() {
       if (!confirm("¿Está seguro de que desea reiniciar la conexión con la DAQ M-7026?\nEsto liberará el puerto COM y reconectará inmediatamente.")) {
@@ -3960,7 +4004,7 @@ const DaqConfigPage = {
 
     return {
       live, connForm, mergedChannels, mergedAoChannels, editingCh, editForms, toast,
-      reconnecting, loadLive, forceReconnect, saveConnection,
+      reconnecting, testingPort, testConnection, loadLive, forceReconnect, saveConnection,
       startEdit, saveCh, toggleCh, startEditAo, saveAoCh, fmt, maPercent, maColor, rebooting, rebootDaq,
       // AI scaling & process-var selector
       aiPvList, aiPvFilter, aiPvFiltered, sclMap,
