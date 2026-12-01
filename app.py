@@ -23,8 +23,7 @@ from datetime import datetime
 from flask import Flask, jsonify, request, send_from_directory, Response, send_file
 from flask_socketio import SocketIO, emit
 from flask_cors import CORS
-import mysql.connector
-from mysql.connector import pooling
+import db_sqlite
 
 # openpyxl imports for native Excel reports
 from openpyxl import Workbook
@@ -70,6 +69,10 @@ logger = logging.getLogger("orinoco.web")
 # ─────────────────────────────────────────────────────────────
 app = Flask(__name__, static_folder=os.path.join(BASE_DIR, "static"), static_url_path="/static")
 app.secret_key = "mfm_orinoco_2024"
+try:
+    app.json.default = db_sqlite.json_default
+except AttributeError:
+    pass
 CORS(app, resources={r"/*": {"origins": "*"}})
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
@@ -112,31 +115,28 @@ _HART_LATEST_RESULTS = {
 }
 _HART_GLOBAL = {"last_success": None, "last_error": "", "last_attempt": 0.0}
 
-_HART_POLL_INTERVAL = 1.5   # segundos entre lecturas HART
+_HART_POLL_INTERVAL = 1.0   # ciclo fijo exacto de 1.0 s para todos los canales HART
 
 def _hart_background_poller():
-    """Hilo daemon que lee los canales HART habilitados de la BD secuencialmente.
+    """Hilo daemon que lee TODOS los canales HART habilitados en un ciclo fijo de 1.0 s.
 
     Arquitectura HRT-711 (confirmada con HG Tool v1.6):
       - UN SOLO slave Modbus = el gateway (slave_id de HART_CONFIG, FIJO).
       - Cada instrumento se diferencia por la DIRECCION DE REGISTRO:
           addr = 1300 + (hart_device_index x 10)
-      - hart_device_index = N en 'HART Device N' del HG Tool (0-based).
-      - hart_device_address = direccion HART fisica en el bus (informativo).
-
-      Ejemplos:
-        HART Device 0 -> addr 1300 | HART Device 2 -> addr 1320
+      - Todos los canales habilitados se leen en lote (1 sola trama Modbus cuando es
+        posible) y se inyectan simultáneamente en V cada 1.0 segundo exacto.
     """
-    from comunicacion_hart import leer_instrumento_hart
+    from comunicacion_hart import leer_lote_hart
     hart_logger = logging.getLogger("orinoco.hart.poller")
-    hart_logger.info("Poller HART iniciado (intervalo %.1fs)" % _HART_POLL_INTERVAL)
+    hart_logger.info("Poller HART iniciado (ciclo fijo %.1fs para todos los canales)" % _HART_POLL_INTERVAL)
 
     while True:
+        t_cycle = time.monotonic()
         try:
             # 1. Cargar configuracion de canales desde la BD
             channels = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx")
             if not channels:
-                # Fallback: solo Device 0 habilitado
                 channels = [
                     {
                         "channel_idx":         i,
@@ -149,7 +149,10 @@ def _hart_background_poller():
                     for i in range(15)
                 ]
 
-            # 2. Pollear cada canal habilitado secuencialmente
+            gateway_slave = max(1, int(HART_CONFIG.get('slave_id', 1)))
+            enabled_cfgs = []
+
+            # 2. Separar canales deshabilitados y armar el lote de canales activos
             for ch in channels:
                 idx = int(ch["channel_idx"])
 
@@ -165,20 +168,15 @@ def _hart_background_poller():
                         }
                     continue
 
-                # hart_device_index = N en 'HART Device N' del HG Tool
-                # Si la columna no existe en la BD, usar channel_idx como fallback
                 dev_index = ch.get('hart_device_index')
                 if dev_index is None:
-                    dev_index = idx   # fallback
+                    dev_index = idx
                 dev_index = int(dev_index)
 
-                # slave_id = slave del GATEWAY (el mismo para TODOS los canales)
-                gateway_slave = max(1, int(HART_CONFIG.get('slave_id', 1)))
-
-                # instrument_type = rol fijo del slot (determina inyeccion en V)
                 instrument_type = ch.get('instrument_type', 'NONE') or 'NONE'
 
-                cfg = {
+                enabled_cfgs.append({
+                    'channel_idx':         idx,
                     'mode':                HART_CONFIG.get('mode', 'tcp'),
                     'ip':                  HART_CONFIG.get('ip', '192.168.255.1'),
                     'port':                int(HART_CONFIG.get('port', 502)),
@@ -187,79 +185,55 @@ def _hart_background_poller():
                     'slave_id':            gateway_slave,
                     'hart_device_index':   dev_index,
                     'hart_device_address': ch.get('hart_device_address', dev_index + 1),
-                    'instrument_type':     instrument_type,   # Rol fijo: LAMINAR_A, WEDGE_LIQ...
-                }
+                    'instrument_type':     instrument_type,
+                })
 
-                hart_logger.debug(
-                    f"[Poller] CH{idx} '{ch.get('description','')}' "
-                    f"-> Device{dev_index} addr={1300 + dev_index * 10} slave={gateway_slave}"
-                )
-
-                result = leer_instrumento_hart(cfg)
-
+            # 3. Leer TODOS los canales habilitados juntos y actualizar V simultáneamente
+            if enabled_cfgs:
+                batch_results = leer_lote_hart(enabled_cfgs)
+                now_mono = time.monotonic()
                 with _HART_CACHE_LOCK:
-                    _HART_LATEST_RESULTS[idx] = result
-                    _HART_GLOBAL["last_attempt"] = time.monotonic()
-                    if result.get("connected"):
-                        _HART_GLOBAL["last_success"] = time.monotonic()
-                        _HART_GLOBAL["last_error"] = ""
-                    elif result.get("error") and "Deshabilitado" not in result.get("error", ""):
-                        _HART_GLOBAL["last_error"] = result["error"]
-
-                # Retardo entre lecturas para no saturar el bus HART
-                time.sleep(0.2)
+                    _HART_GLOBAL["last_attempt"] = now_mono
+                    for idx, result in batch_results.items():
+                        _HART_LATEST_RESULTS[idx] = result
+                        if result.get("connected"):
+                            _HART_GLOBAL["last_success"] = now_mono
+                            _HART_GLOBAL["last_error"] = ""
+                        elif result.get("error") and "Deshabilitado" not in result.get("error", ""):
+                            _HART_GLOBAL["last_error"] = result["error"]
 
         except Exception as ex:
             hart_logger.error(f"[Poller] Error inesperado en loop HART: {ex}")
             with _HART_CACHE_LOCK:
                 _HART_GLOBAL["last_error"] = f"Poller error: {ex}"
 
-        time.sleep(_HART_POLL_INTERVAL)
+        # 4. Dormir solo el tiempo restante para mantener un periodo EXACTO de 1.0 s
+        elapsed = time.monotonic() - t_cycle
+        remaining = _HART_POLL_INTERVAL - elapsed
+        if remaining > 0:
+            time.sleep(remaining)
 
-
-import db_bootstrap
 
 # ─────────────────────────────────────────────────────────────
-# MySQL Pool (XAMPP → puerto 3306)
+# Base de Datos SQLite3 Nativo (Modo Industrial WAL)
 # ─────────────────────────────────────────────────────────────
-DB_CONFIG = dict(
-    host=os.environ.get("X4_DB_HOST", "127.0.0.1"),
-    port=int(os.environ.get("X4_DB_PORT", 3306)),
-    user=os.environ.get("X4_DB_USER", "root"),
-    password=os.environ.get("X4_DB_PASSWORD", ""),
-    database=os.environ.get("X4_DB_NAME", "x4"),
-    charset="utf8mb4",
-    connection_timeout=10,
-)
+_SEED_FILE = os.path.join(APP_DIR, "db_seed", "seed_config.json")
+if not os.path.exists(_SEED_FILE):
+    _SEED_FILE = os.path.join(BASE_DIR, "db_seed", "seed_config.json")
 
 try:
-    db_pool = pooling.MySQLConnectionPool(pool_name="mfm", pool_size=10, **DB_CONFIG)
-    logger.info("✅  MySQL pool OK")
+    _db_boot = db_sqlite.startup(_SEED_FILE if os.path.exists(_SEED_FILE) else None)
+    logger.info(f"✅  SQLite WAL activo ({_db_boot.get('db_path')}) | journal={_db_boot.get('journal_mode')} | sync={_db_boot.get('synchronous')}")
+    global_db_ok = True
 except Exception as _e:
-    logger.warning(f"⚠️  MySQL no disponible: {_e}")
-    db_pool = None
+    logger.warning(f"⚠️  Error inicializando SQLite: {_e}")
+    global_db_ok = False
 
 
 def get_conn():
-    global global_db_ok, db_pool
-    if db_pool:
-        try:
-            conn = db_pool.get_connection()
-            global_db_ok = True
-            return conn
-        except Exception:
-            pass
-    # Reintento de inicializar el pool si MySQL no estaba listo al inicio
+    global global_db_ok
     try:
-        db_pool = pooling.MySQLConnectionPool(pool_name="mfm", pool_size=10, **DB_CONFIG)
-        conn = db_pool.get_connection()
-        global_db_ok = True
-        return conn
-    except Exception:
-        pass
-
-    try:
-        conn = mysql.connector.connect(**DB_CONFIG)
+        conn = db_sqlite.get_connection()
         global_db_ok = True
         return conn
     except Exception as e:
@@ -293,8 +267,6 @@ def db_exec(sql, params=None, fetch=True):
         if cur:  cur.close()
         if conn: conn.close()
 
-# Estado de BD global para el frontend
-global_db_ok = False
 
 def ping_db():
     global global_db_ok
@@ -1460,6 +1432,8 @@ def instrument_selection():
             V.b_AUTO_GAS_01 = bool(d["b_AUTO_GAS_01"])
         if "b_SEL_VLV_GAS_01" in d:
             V.b_SEL_VLV_GAS_01 = bool(d["b_SEL_VLV_GAS_01"])
+        if "b_DESHABILITA_PID" in d:
+            V.b_DESHABILITA_PID = bool(d["b_DESHABILITA_PID"])
         
         try:
             from fase1_sistema import save_retained_vars
@@ -1473,11 +1447,13 @@ def instrument_selection():
                 SET b_Control_PID_Gas=%s, b_PID_POSIC_SW=%s, b_Sw_Wedge_Gas=%s, 
                     b_SW_DIL_MEDIDO_CALC=%s, b_Sw_Wedge_Gas_2=%s, b_SEL_LAMINAR=%s, 
                     b_SEL_T_baja=%s, b_sw_AM_Laminar_Wedge_x=%s, b_sw_AM_Laminar_Wedge_y=%s,
-                    b_sel_tipo_instrum_dil=%s, b_AUTO_GAS_01=%s, b_SEL_VLV_GAS_01=%s
+                    b_sel_tipo_instrum_dil=%s, b_AUTO_GAS_01=%s, b_SEL_VLV_GAS_01=%s,
+                    b_DESHABILITA_PID=%s
                 WHERE id=1
             """, (V.b_Control_PID_Gas, V.b_PID_POSIC_SW, V.b_Sw_Wedge_Gas, V.b_SW_DIL_MEDIDO_CALC,
                   V.b_Sw_Wedge_Gas_2, V.b_SEL_LAMINAR, V.b_SEL_T_baja, V.b_sw_AM_Laminar_Wedge_x, V.b_sw_AM_Laminar_Wedge_y,
-                  V.b_sel_tipo_instrum_dil, V.b_AUTO_GAS_01, V.b_SEL_VLV_GAS_01), fetch=False)
+                  V.b_sel_tipo_instrum_dil, V.b_AUTO_GAS_01, V.b_SEL_VLV_GAS_01,
+                  bool(getattr(V, "b_DESHABILITA_PID", False))), fetch=False)
         except Exception as e:
             logger.error(f"Error guardando en BD (instrument_selection_config): {e}")
             
@@ -2243,7 +2219,7 @@ def _sync_daq_hart_enabled_state(instrumento, modo_manual):
             try:
                 ph = ",".join(["%s"] * len(hart_types))
                 hart_rows = db_exec(
-                    f"SELECT id FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
+                    f"SELECT channel_idx FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
                     hart_types
                 )
                 uses_hart = bool(hart_rows)
@@ -3214,6 +3190,34 @@ def get_modbus_status():
     })
 
 
+@app.route("/api/db/status", methods=["GET"])
+def get_db_status():
+    """Estado de la base de datos SQLite3 (WAL, tamaño, conteo por tabla y últimas filas)."""
+    tname = request.args.get("table", "").strip()
+    limit = min(int(request.args.get("limit", 25)), 200)
+    ok, detail = db_sqlite.integrity_check()
+    counts = {}
+    for t in db_sqlite.TABLES:
+        r = db_exec(f"SELECT COUNT(*) AS n FROM {t}")
+        counts[t] = r[0]["n"] if r else 0
+    rows = []
+    if tname in db_sqlite.TABLES:
+        rows = db_exec(f"SELECT * FROM {tname} ORDER BY rowid DESC LIMIT %s", (limit,)) or []
+    return jsonify({
+        "engine": "SQLite3 WAL",
+        "sqlite_version": db_sqlite.sqlite3.sqlite_version,
+        "db_path": db_sqlite.DB_PATH,
+        "size_bytes": os.path.getsize(db_sqlite.DB_PATH) if os.path.isfile(db_sqlite.DB_PATH) else 0,
+        "integrity_ok": ok,
+        "integrity_detail": detail,
+        "backups": [os.path.basename(p) for p in db_sqlite._list_backups()],
+        "table_counts": counts,
+        "selected_table": tname or None,
+        "rows": rows,
+    })
+
+
+
 
 # ─────────────────────────────────────────────────────────────
 # API DAQ — Configuración y Estado en Tiempo Real
@@ -3342,7 +3346,8 @@ def save_instrument_selection():
                 bool(d.get("b_AUTO_GAS_01", False)),
                 bool(d.get("b_SEL_VLV_GAS_01", False)),
                 bool(d.get("b_DESHABILITA_PID", False)),
-            )
+            ),
+            fetch=False
         )
         _load_instrument_selection_from_db()  # Recargar a V global
         return jsonify({"ok": True})
@@ -4555,7 +4560,7 @@ def _detect_current_source(var_name, info):
         if hart_types:
             ph = ",".join(["%s"] * len(hart_types))
             hart_rows = db_exec(
-                f"SELECT id FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
+                f"SELECT channel_idx FROM hart_channel_config WHERE instrument_type IN ({ph}) AND enabled=1 LIMIT 1",
                 hart_types
             )
             if hart_rows:
@@ -4563,7 +4568,7 @@ def _detect_current_source(var_name, info):
         daq_ch = (info or {}).get("daq_ch")
         if daq_ch:
             daq_rows = db_exec(
-                "SELECT id FROM daq_channel_config WHERE v_name=%s AND enabled=1 LIMIT 1",
+                "SELECT channel_addr FROM daq_channel_config WHERE v_name=%s AND enabled=1 LIMIT 1",
                 (daq_ch,)
             )
             if daq_rows:
@@ -5430,30 +5435,17 @@ def main():
     print("  Arquitectura: Memoria Compartida (objeto V)")
     print("=" * 60)
 
-    # -- Resiliencia y auto-recuperacion de BD (tags, alarmas, canales) --
+    # -- Base de datos SQLite3 en modo industrial WAL + respaldo al arrancar --
     seed_file = os.path.join(APP_DIR, "db_seed", "seed_config.json")
     if not os.path.exists(seed_file):
         seed_file = os.path.join(BASE_DIR, "db_seed", "seed_config.json")
-    users_sql = os.path.join(BASE_DIR, "installer", "x4_seed_usuarios.sql")
     try:
-        boot_res = db_bootstrap.ensure_ready(
-            DB_CONFIG, APP_DIR, seed_path=seed_file, wait_seconds=15, users_seed_sql=users_sql
-        )
-        if boot_res.get("restored"):
-            logger.warning(f"🛡️ BD auto-reparada/sincronizada desde {boot_res.get('report', {}).get('source')}")
+        boot_res = db_sqlite.startup(seed_file if os.path.exists(seed_file) else None)
+        print(f"  [OK] SQLite3 WAL activo: {boot_res.get('db_path')} (journal={boot_res.get('journal_mode')}, sync={boot_res.get('synchronous')})")
+        if boot_res.get("backup"):
+            print(f"  [OK] Respaldo de arranque creado: {os.path.basename(boot_res['backup'])}")
     except Exception as _eb:
-        logger.warning(f"⚠️ Aviso en inicio de resiliencia BD: {_eb}")
-
-    # -- Arrancar Hilo de Resiliencia Industrial (Snapshots continuos & Mantenimiento) --
-    try:
-        resilience_worker = db_bootstrap.ResilienceWorker(
-            DB_CONFIG, APP_DIR, seed_path=seed_file, users_seed_sql=users_sql,
-            snapshot_interval=30, retention_days=365
-        )
-        resilience_worker.start()
-        print("  [OK] Guardián de Resiliencia BD activo (Auto-Snapshots & Tags seguros)")
-    except Exception as _ew:
-        logger.warning(f"⚠️ No se pudo iniciar el worker de resiliencia: {_ew}")
+        logger.warning(f"⚠️ Aviso al verificar/inicializar SQLite: {_eb}")
 
     # -- Restaurar configuracion DAQ desde BD --
     _load_daq_connection_from_db()

@@ -1122,9 +1122,24 @@ const RangosPage = {
   emits: ['saved', 'toast'],
   template: `
   <div class="p-4">
-    <div class="page-header">
+    <div class="page-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
       <div class="page-title">Configuración de Instrumentos – Rangos y Alarmas</div>
-      
+      <button
+        @click="toggleExtraCols"
+        class="btn-rt-save"
+        :style="hideExtraCols
+          ? 'display:inline-flex;align-items:center;gap:7px;background:rgba(59,130,246,0.18);border:1px solid rgba(59,130,246,0.55);color:#60a5fa;padding:6px 14px;font-size:12px;'
+          : 'display:inline-flex;align-items:center;gap:7px;background:rgba(148,163,184,0.14);border:1px solid rgba(148,163,184,0.35);color:#cbd5e1;padding:6px 14px;font-size:12px;'"
+        :title="hideExtraCols ? 'Mostrar columnas Mínimo, Máximo, DB, RAW H y RAW L' : 'Ocultar columnas Mínimo, Máximo, DB, RAW H y RAW L'">
+        <svg v-if="!hideExtraCols" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:18px;height:18px;flex-shrink:0;">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+        </svg>
+        <svg v-else xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width:18px;height:18px;flex-shrink:0;">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 0 0 1.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.756 0 8.773 3.162 10.065 7.498a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.242 4.242L9.88 9.88" />
+        </svg>
+        <span>{{ hideExtraCols ? 'Mostrar Mín/Máx, DB y RAW' : 'Ocultar Mín/Máx, DB y RAW' }}</span>
+      </button>
     </div>
     <div class="rangos-table-wrap">
       <table class="rangos-table">
@@ -1132,9 +1147,9 @@ const RangosPage = {
           <tr>
             <th>Instrumento</th><th>Descripción</th><th>Unidad</th>
             <th class="th-live">Valor Actual</th>
-            <th>Mínimo</th><th>Máximo</th>
+            <th v-if="!hideExtraCols">Mínimo</th><th v-if="!hideExtraCols">Máximo</th>
             <th>SP HH</th><th>SP H</th><th>SP L</th><th>SP LL</th>
-            <th>DB</th><th>RAW H</th><th>RAW L</th>
+            <th v-if="!hideExtraCols">DB</th><th v-if="!hideExtraCols">RAW H</th><th v-if="!hideExtraCols">RAW L</th>
             <th class="th-modo">Modo</th>
             <th class="th-val-man">Valor Manual</th>
             <th>Guardar</th>
@@ -1153,15 +1168,15 @@ const RangosPage = {
                 {{ fmtLive(row) }}
               </span>
             </td>
-            <td><input class="rt-input" type="number" v-model.number="row.minimo"  step="0.1"/></td>
-            <td><input class="rt-input" type="number" v-model.number="row.maximo"  step="0.1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.minimo"  step="0.1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.maximo"  step="0.1"/></td>
             <td><input class="rt-input" type="number" v-model.number="row.SP_HH"  step="0.1"/></td>
             <td><input class="rt-input" type="number" v-model.number="row.SP_H"   step="0.1"/></td>
             <td><input class="rt-input" type="number" v-model.number="row.SP_L"   step="0.1"/></td>
             <td><input class="rt-input" type="number" v-model.number="row.SP_LL"  step="0.1"/></td>
-            <td><input class="rt-input" type="number" v-model.number="row.DB"     step="0.1"/></td>
-            <td><input class="rt-input" type="number" v-model.number="row.RAW_H"  step="1"/></td>
-            <td><input class="rt-input" type="number" v-model.number="row.RAW_L"  step="1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.DB"     step="0.1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_H"  step="1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_L"  step="1"/></td>
             <!-- Modo Auto/Manual -->
             <td class="td-modo">
               <button
@@ -1230,6 +1245,14 @@ const RangosPage = {
   setup(props, { emit }) {
     const { ref, onMounted } = Vue;
     const localRows = ref([]);
+    const hideExtraCols = ref(localStorage.getItem('x4_rangos_hide_extra') === '1');
+
+    function toggleExtraCols() {
+      hideExtraCols.value = !hideExtraCols.value;
+      try {
+        localStorage.setItem('x4_rangos_hide_extra', hideExtraCols.value ? '1' : '0');
+      } catch (e) {}
+    }
 
     // Mapa instrumento → clave en proc (WebSocket)
     const LIVE_MAP = {
@@ -1355,7 +1378,7 @@ const RangosPage = {
       } catch (e) { emit('toast', '❌ Error al guardar', 'error'); }
     }
 
-    return { localRows, modalManual, toggleModo, confirmManual, saveRow, fmtLive, liveColor, alarmClass };
+    return { localRows, hideExtraCols, toggleExtraCols, modalManual, toggleModo, confirmManual, saveRow, fmtLive, liveColor, alarmClass };
   }
 };
 // ═══════════════════════════════════════════════════════════════
@@ -5012,9 +5035,9 @@ const HartConfigPage = {
         label: 'Corte de Agua (WC)',
         badgeCls: 'bg-teal-900/70 text-teal-300 border border-teal-700',
         pv1lbl: '% → r_WC',
-        pv2lbl: 'EU',
-        pv3lbl: 'EU',
-        pv4lbl: 'EU',
+        pv2lbl: 'r_temp_wc',
+        pv3lbl: 'digits_wc',
+        pv4lbl: 'Desconocido',
         injects: 'r_WC ← PV1'
       },
       NIVEL_AUXILIAR: {

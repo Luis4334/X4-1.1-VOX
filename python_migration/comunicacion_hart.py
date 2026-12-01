@@ -99,8 +99,8 @@ FLOAT_FORMAT_STRIDE = 10
 REGISTER_COUNT      = 10
 
 # ── Configuración de reintentos ────────────────────────────────
-MAX_RETRIES   = 5      # Reintentos cuando gateway responde "Busy"
-RETRY_DELAY_S = 0.8    # Espera entre reintentos (ciclo HART ~250-500 ms)
+MAX_RETRIES   = 3      # Reintentos cuando gateway responde "Busy"
+RETRY_DELAY_S = 0.2    # Espera entre reintentos (mantener ciclo de 1.0s)
 
 # Exception codes Modbus del HRT-711
 _SLAVE_BUSY_CODES = {4, 6}   # SlaveBusy / SlaveFailure (recuperables)
@@ -114,10 +114,11 @@ MAX_CHANNEL_ERRORS_BEFORE_COOLDOWN = 3
 # Estado persistente: UN SOLO cliente TCP/RTU para el gateway.
 # El error-state es INDEPENDIENTE por canal (device_index).
 # ─────────────────────────────────────────────────────────────
-_hart_client       = None    # Cliente Modbus único (compartido)
-_hart_connected    = False
-_hart_last_attempt = 0.0
-_hart_last_config  = {}
+_hart_client           = None    # Cliente Modbus único (compartido)
+_hart_connected        = False
+_hart_last_attempt     = 0.0
+_hart_last_config      = {}
+_block_read_supported  = True    # True: lee todos los canales en 1 sola trama Modbus
 
 # { device_index: { 'last_error_time': float, 'error_count': int } }
 _channel_state: dict = {}
@@ -167,7 +168,7 @@ def _config_changed(config: dict) -> bool:
 
 
 def _close_client():
-    global _hart_client, _hart_connected
+    global _hart_client, _hart_connected, _block_read_supported
     if _hart_client is not None:
         try:
             _hart_client.close()
@@ -175,6 +176,7 @@ def _close_client():
             pass
         _hart_client = None
     _hart_connected = False
+    _block_read_supported = True
 
 
 def force_disconnect():
@@ -339,8 +341,8 @@ def _parse_registers(result, device_index: int = 0, config: dict | None = None):
     El mapeo nombre/unidad de cada PV depende del instrumento.
     Personaliza los bloques 'elif device_index == N:' según tu instalación.
     """
-    regs = result.registers
-    logger.info(
+    regs = result.registers if hasattr(result, "registers") else result
+    logger.debug(
         f"[HART] Device{device_index} registros crudos "
         f"(addr {FLOAT_FORMAT_BASE + device_index * FLOAT_FORMAT_STRIDE}+{REGISTER_COUNT}): "
         f"{[hex(r) for r in regs]}"
@@ -629,6 +631,92 @@ def leer_instrumento_hart(config=None):
         _mark_transport_disconnected()
         return {"connected": False, "error": str(e)}
     # La conexion es PERSISTENTE — NO hay 'finally: client.close()'
+
+
+def leer_lote_hart(channels_cfg: list) -> dict:
+    """
+    Lee TODOS los canales HART habilitados en un solo ciclo sincronizado (~20-150 ms)
+    para que todos se actualicen simultáneamente en memoria V cada 1.0 segundo.
+
+    Estrategia:
+      1. Si el rango de registros de todos los canales cabe en una sola trama Modbus
+         (<= 120 registros = hasta 12 dispositivos), hace UNA lectura en bloque
+         (FC04, fallback FC03) e inyecta todos los canales juntos en V.
+      2. Si el gateway rechaza la lectura en bloque (p. ej. huecos no configurados)
+         o el rango excede 120 registros, lee cada canal habilitado de forma rápida
+         sin pausas artificiales de 200 ms.
+
+    Retorna: dict { channel_idx: result_dict }
+    """
+    global _block_read_supported
+
+    if not channels_cfg:
+        return {}
+
+    # Filtrar canales válidos
+    base_cfg = channels_cfg[0]
+    slave_id = int(base_cfg.get('slave_id', 1))
+    dev_indices = [int(c.get('hart_device_index', 0)) for c in channels_cfg]
+    min_idx = min(dev_indices)
+    max_idx = max(dev_indices)
+    total_regs = (max_idx - min_idx + 1) * FLOAT_FORMAT_STRIDE
+
+    # ── Intento rápido: 1 sola trama Modbus en bloque para TODOS los canales ──
+    if _block_read_supported and total_regs <= 120:
+        client = _get_client(base_cfg)
+        if client is None:
+            msg = (
+                f"Sin conexion al gateway HART — "
+                f"cooldown o fallo de red. Reintentando en {RECONNECT_COOLDOWN_S:.0f}s"
+            )
+            return {int(c['channel_idx']): {"connected": False, "error": msg} for c in channels_cfg}
+
+        start_address = FLOAT_FORMAT_BASE + min_idx * FLOAT_FORMAT_STRIDE
+        try:
+            res, _ = _read_with_retry(client, 4, start_address, total_regs, slave_id, device_index=min_idx)
+            if res.isError():
+                res, _ = _read_with_retry(client, 3, start_address, total_regs, slave_id, device_index=min_idx)
+
+            if not res.isError() and len(getattr(res, 'registers', [])) >= total_regs:
+                all_regs = res.registers
+                results = {}
+                for c in channels_cfg:
+                    ch_idx = int(c['channel_idx'])
+                    d_idx = int(c.get('hart_device_index', 0))
+                    offset = (d_idx - min_idx) * FLOAT_FORMAT_STRIDE
+                    slice_regs = all_regs[offset : offset + REGISTER_COUNT]
+                    _clear_channel_error(d_idx)
+                    results[ch_idx] = _parse_registers(slice_regs, device_index=d_idx, config=c)
+                return results
+
+            # Si el gateway responde Illegal Data Address (2) o falla en bloque con múltiples canales,
+            # deshabilitar lectura en bloque y usar lecturas individuales rápidas sin esperas.
+            exc_code = getattr(res, 'exception_code', None)
+            if len(channels_cfg) > 1 and exc_code in (2, 3, 4):
+                logger.info(
+                    f"[HART] Gateway no admite lectura en bloque (addr={start_address}, count={total_regs}, exc={exc_code}). "
+                    "Usando lectura individual rápida por canal."
+                )
+                _block_read_supported = False
+            elif len(channels_cfg) == 1:
+                _mark_channel_error(min_idx)
+                return {
+                    int(channels_cfg[0]['channel_idx']): {
+                        "connected": False,
+                        "error": f"Error Modbus Device{min_idx} addr={start_address}: {res} (code={exc_code})",
+                    }
+                }
+        except Exception as e:
+            logger.error(f"[HART] Excepcion en lectura en bloque addr={start_address}: {e}")
+            _mark_transport_disconnected()
+            return {int(c['channel_idx']): {"connected": False, "error": str(e)} for c in channels_cfg}
+
+    # ── Fallback: lectura individual rápida (sin sleep de 200 ms entre canales) ──
+    results = {}
+    for c in channels_cfg:
+        ch_idx = int(c['channel_idx'])
+        results[ch_idx] = leer_instrumento_hart(c)
+    return results
 
 
 if __name__ == "__main__":

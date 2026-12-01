@@ -171,8 +171,7 @@ def f03d_densidad_mezcla():
     viscosidad del agua y viscosidad de la mezcla (PTOI).
     """
     # Rung 1: Densidad mezcla multifásica
-    V.r_d_m_PT = ((100.0 - V.r_WC) / 100.0 * V.r_d_Oil_PT
-                   + V.r_WC / 100.0 * V.r_d_W_TP
+    V.r_d_m_PT = ((100.0 - V.r_WC) / 100.0 * V.r_d_Oil_PT+ V.r_WC / 100.0 * V.r_d_W_TP
                    + V.r_GVoidF / 100.0 * (V.r_d_Gas_TP / 1000.0))
 
     # Rung 2

@@ -25,8 +25,7 @@ import math
 import random
 import logging
 from datetime import datetime
-import mysql.connector
-from mysql.connector import pooling
+import db_sqlite
 
 # ─── Descomentar para Modbus real ──────────────────────────────
 # from pymodbus.client import ModbusTcpClient   # pip install pymodbus
@@ -83,29 +82,18 @@ REGISTRO_MAP = {
 }
 
 # ─────────────────────────────────────────────────────────────
-# Pool MySQL
+# Conexión SQLite3 (Modo Industrial WAL)
 # ─────────────────────────────────────────────────────────────
-_db_pool = None
-
 def init_db_pool():
-    global _db_pool
     try:
-        _db_pool = pooling.MySQLConnectionPool(
-            pool_name="modbus_daq", pool_size=3, **DB_CONFIG
-        )
-        log.info("✅  MySQL pool OK")
+        db_sqlite.init_db()
+        log.info(f"✅  SQLite WAL OK ({db_sqlite.DB_PATH})")
     except Exception as e:
-        log.error(f"❌  MySQL no disponible: {e}")
-        _db_pool = None
+        log.error(f"❌  SQLite no disponible: {e}")
 
 
 def get_conn():
-    if _db_pool:
-        try:
-            return _db_pool.get_connection()
-        except Exception:
-            pass
-    return mysql.connector.connect(**DB_CONFIG)
+    return db_sqlite.get_connection()
 
 
 def db_exec(sql, params=None, fetch=True):
