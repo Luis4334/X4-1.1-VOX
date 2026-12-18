@@ -167,14 +167,24 @@ def f05c_wedge_laminar():
     
     # Nivel auxiliar / Simeflum
     if "r_nivel_aux" not in overrides and "r_DP_Simeflum" not in overrides:
-        rm, rx, em, ex = _scl_params('nivel_aux')
-        _fb_SCL['nivel_aux'].execute(V.r_nivel_aux_4_20mA, rm, rx, em, ex)
-        _fb_HLL_nivel_aux.execute(_fb_SCL['nivel_aux'].r_Out,
-                                  V.r_HLL_nivel_aux_LowLimit,
-                                  V.r_HLL_nivel_aux_HighLimit)
-        V.r_DP_Simeflum = _fb_HLL_nivel_aux.r_Out
-        if V.source_is_free("r_nivel_aux"):  # si HART es dueño vigente, no se pisa con el DAQ
-            V.r_nivel_aux   = V.r_DP_Simeflum
+        if V.hart_owns("dp_nivel_aux") or V.modbus_owns("dp_nivel_aux") or ("dp_nivel_aux" in overrides):
+            if not V.modbus_owns("r_nivel_aux"):
+                dp_min = float(getattr(V, "r_dp_nivel_aux_min", 0.0))
+                dp_max = float(getattr(V, "r_dp_nivel_aux_max", 60.0))
+                span = dp_max - dp_min
+                pct = ((float(getattr(V, "dp_nivel_aux", 0.0)) - dp_min) / span) * 100.0 if abs(span) > 1e-9 else 0.0
+                pct = max(0.0, min(100.0, pct))
+                V.r_DP_Simeflum = pct
+                V.r_nivel_aux = pct
+        else:
+            rm, rx, em, ex = _scl_params('nivel_aux')
+            _fb_SCL['nivel_aux'].execute(V.r_nivel_aux_4_20mA, rm, rx, em, ex)
+            _fb_HLL_nivel_aux.execute(_fb_SCL['nivel_aux'].r_Out,
+                                      V.r_HLL_nivel_aux_LowLimit,
+                                      V.r_HLL_nivel_aux_HighLimit)
+            V.r_DP_Simeflum = _fb_HLL_nivel_aux.r_Out
+            if V.source_is_free("r_nivel_aux"):  # si HART es dueño vigente, no se pisa con el DAQ
+                V.r_nivel_aux   = V.r_DP_Simeflum
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -276,7 +286,7 @@ def f05e_wedge_gas():
 
     # Rung 13: caudal final
     if V.r_Y1b != 0.0:
-        V.r_Q_gas = 3.05119e3 * V.r_C_B * V.r_Q_gas_1
+        V.r_Q_gas = V.r_K_wedge_gas * 3.05119e3 * V.r_C_B * V.r_Q_gas_1
     else:
         V.r_Q_gas = 0.0
 

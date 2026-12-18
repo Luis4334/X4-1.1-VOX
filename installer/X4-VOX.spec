@@ -40,7 +40,7 @@ exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
     name="X4-VOX",
-    console=True,                      # ventana de log; cerrarla detiene el programa
+    console=False,                     # sin ventana de terminal; logs en x4_vox.log
     icon=os.path.join(ROOT, "installer", "icon.ico"),
 )
 coll = COLLECT(

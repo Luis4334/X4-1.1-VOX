@@ -159,6 +159,14 @@ def f04c_caudal_wedge():
     # Rung 6: coeficiente de descarga Cd
     V.r_Cd_Beta = 0.5433 + 0.2453 * (1.0 - safe_pow(V.r_Beta_cd, 2.0))
 
+    # Rung 6b: factor de calibración K del Wedge (polinomio cúbico en DP_W [inH2O], FO-DIS-007)
+    # K = A * (DP_W)^3 + B * (DP_W)^2 + C * (DP_W) + D
+    dp_w = V.r_DP_W
+    V.r_K_wedge = (V.r_K_wedge_A * safe_pow(dp_w, 3.0)
+                   + V.r_K_wedge_B * safe_pow(dp_w, 2.0)
+                   + V.r_K_wedge_C * dp_w
+                   + V.r_K_wedge_D)
+
     # Rung 7: caudal mezcla wedge (m³/s)
     if V.r_d_m_PT != 0.0:
         V.r_Q_Mezcla_W = (V.r_K_wedge * V.r_Cd_Beta

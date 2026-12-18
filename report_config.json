@@ -1,0 +1,27 @@
+{
+  "instrumentos": [
+    "PI-02"
+  ],
+  "meta": [
+    "ID de Prueba",
+    "Código de Pozo",
+    "Lugar",
+    "Pozo",
+    "Método de Producción",
+    "RPM",
+    "Inyección Diluente",
+    "Temperatura Yacimiento (°C)",
+    "API Formación",
+    "API Mezcla",
+    "API Diluente",
+    "Caudal Diluente (BPD)",
+    "Duración de Prueba (Horas)",
+    "Fecha Inicio",
+    "Fecha Fin",
+    "Estado de la Prueba"
+  ],
+  "hoja_condiciones": true,
+  "variables_v": [
+    "r_ALARM_LIT_HH_LIMIT"
+  ]
+}

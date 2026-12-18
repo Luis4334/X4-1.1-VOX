@@ -310,6 +310,9 @@ class GlobalVars:
         self.r_Q_DIL_MEDIDO = 0.0
         self.r_DP_Simeflum = 0.0
         self.r_nivel_aux = 0.0
+        self.dp_nivel_aux = 0.0          # DP crudo Nivel Auxiliar desde HART PV1 [inH2O]
+        self.r_dp_nivel_aux_min = 0.0    # DP_min (0% nivel aux, RAW_L de NIV-AUX) [inH2O]
+        self.r_dp_nivel_aux_max = 60.0   # DP_max (100% nivel aux, RAW_H de NIV-AUX) [inH2O]
 
         # Densidades
         self.r_d_Oil_ref = 0.0
@@ -364,6 +367,7 @@ class GlobalVars:
         self.r_D_wedge_gas = 0.0
         self.r_h_wedge_gas = 0.0
         self.r_k_mp = 0.0
+        self.r_K_wedge_gas = 1.0   # Factor K de calibración Wedge Gas
         self.r_T_Yac_C = 0.0
         self.r_T_Yac_F = 0.0
         self.r_TIPO_EQUIPO = 0.0
@@ -518,6 +522,10 @@ class GlobalVars:
         self.r_Beta_cd = 0.0
         self.r_Cd_Beta = 0.0
         self.r_K_wedge = 1.0
+        self.r_K_wedge_A = 0.0     # Coeficiente cúbico A (DP^3) calibración K Wedge
+        self.r_K_wedge_B = 0.0     # Coeficiente cuadrático B (DP^2) calibración K Wedge
+        self.r_K_wedge_C = 0.0     # Coeficiente lineal C (DP) calibración K Wedge
+        self.r_K_wedge_D = 1.0     # Término independiente D calibración K Wedge
         self.r_AK_W = 0.0
         self.r_Q_Mezcla_W = 0.0
         self.r_Q_Liquido_W = 0.0

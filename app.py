@@ -13,6 +13,7 @@ Inicia con: python app.py
 
 import sys
 import os
+import math
 import time
 import threading
 import csv
@@ -115,7 +116,174 @@ _HART_LATEST_RESULTS = {
 }
 _HART_GLOBAL = {"last_success": None, "last_error": "", "last_attempt": 0.0}
 
-_HART_POLL_INTERVAL = 1.0   # ciclo fijo exacto de 1.0 s para todos los canales HART
+_HART_POLL_INTERVAL = 0.25  # ciclo de 0.25 s (4 Hz) con TCP_NODELAY + caché RAM
+
+_HART_CHANNELS_CACHE = None
+_HART_CHANNELS_CACHE_TS = 0.0
+_HART_CHANNELS_CACHE_TTL = 5.0
+
+_CORIOLIS_CACHE = {
+    "Coriolis_Density": 0.0,
+    "Coriolis_Temp": 0.0,
+    "Coriolis_Vol_flow_Rate": 0.0,
+}
+_CORIOLIS_CACHE_TS = 0.0
+_MODBUS_CMD_VARS_CACHE = {}  # { cmd_id: [var_name, ...] }
+
+
+def _invalidate_hart_channels_cache():
+    global _HART_CHANNELS_CACHE_TS
+    _HART_CHANNELS_CACHE_TS = 0.0
+
+
+def _get_hart_channels_cached():
+    global _HART_CHANNELS_CACHE, _HART_CHANNELS_CACHE_TS
+    now = time.monotonic()
+    if _HART_CHANNELS_CACHE is None or (now - _HART_CHANNELS_CACHE_TS) >= _HART_CHANNELS_CACHE_TTL:
+        _ensure_hart_pv_columns()
+        rows = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx")
+        if rows is not None:
+            _HART_CHANNELS_CACHE = rows
+            _HART_CHANNELS_CACHE_TS = now
+    return _HART_CHANNELS_CACHE
+
+
+def _build_hart_live_payload():
+    """Construye el payload de estado global y canales HART desde la caché en RAM."""
+    import time as _time
+    from datetime import datetime
+    from comunicacion_hart import get_hart_stats
+
+    def _zero_pvs():
+        return {
+            "pv_current": 0.0,
+            "pv1": {"value": 0.0, "unit": "-"},
+            "pv2": {"value": 0.0, "unit": "-"},
+            "pv3": {"value": 0.0, "unit": "-"},
+            "pv4": {"value": 0.0, "unit": "-"},
+        }
+
+    with _HART_CACHE_LOCK:
+        results_list = []
+        for idx, res in sorted(_HART_LATEST_RESULTS.items()):
+            item = {"channel_idx": idx, **res}
+            if not item.get("connected"):
+                item.update(_zero_pvs())
+            results_list.append(item)
+        ls = _HART_GLOBAL["last_success"]
+        data_age_s = (_time.monotonic() - ls) if ls else 0.0
+        stale = data_age_s > 5.0 if ls else True
+        connected = (ls is not None) and not stale
+        cooldown_left = max(0.0, _HART_POLL_INTERVAL - (_time.monotonic() - _HART_GLOBAL["last_attempt"]))
+        last_error = _HART_GLOBAL["last_error"]
+        if not connected:
+            results_list = [
+                {
+                    "channel_idx": r["channel_idx"],
+                    "connected": False,
+                    "error": last_error or "Sin comunicación con el transmisor",
+                    **_zero_pvs(),
+                }
+                for r in results_list
+            ]
+
+    stats = get_hart_stats()
+    return {
+        "connected": connected,
+        "stale": stale,
+        "data_age_s": round(data_age_s, 1),
+        "last_error": last_error,
+        "retry_in_s": round(cooldown_left, 1),
+        "read_ms": stats.get("last_read_ms", 0.0),
+        "block_mode": stats.get("block_mode", True),
+        "fc_used": stats.get("fc_used", 4),
+        "ts": datetime.now().strftime("%H:%M:%S"),
+        "mode": HART_CONFIG.get("mode", "tcp"),
+        "ip": HART_CONFIG.get("ip", "192.168.255.1"),
+        "port": HART_CONFIG.get("port", 502),
+        "com_port": HART_CONFIG.get("com_port", "COM3"),
+        "baudrate": HART_CONFIG.get("baudrate", 9600),
+        "channels": results_list,
+    }
+
+
+def _get_comm_errors() -> dict:
+    """Retorna { var_name: mensaje_error } para variables HART o Modbus RTU en fallo."""
+    from comunicacion_hart import hart_target_vars
+    errors = {}
+    overrides = getattr(V, "instrument_overrides", {})
+
+    def _add_err(var_name, err_txt):
+        if not var_name or var_name in overrides:
+            return
+        errors[var_name] = err_txt
+        if var_name == "r_PDT_01" and "PDI_01" not in overrides:
+            errors["PDI_01"] = err_txt
+        elif var_name == "r_PDT_03" and "PDI_03" not in overrides:
+            errors["PDI_03"] = err_txt
+        elif var_name in ("r_T_Oil_C", "r_T_Oil_F") and "r_T_oil_F" not in overrides:
+            errors["r_T_oil_F"] = err_txt
+        elif var_name == "r_Transmisor_Gas":
+            if "r_DP_gas" not in overrides:
+                errors["r_DP_gas"] = err_txt
+            if "r_Q_gas_STD" not in overrides:
+                errors["r_Q_gas_STD"] = err_txt
+        elif var_name == "dp_nivel_aux" and "r_nivel_aux" not in overrides:
+            errors["r_nivel_aux"] = err_txt
+        elif var_name == "Coriolis_Vol_flow_Rate":
+            if "r_Q_DIL_MEDIDO" not in overrides:
+                errors["r_Q_DIL_MEDIDO"] = err_txt
+            if "r_caudal_dil_BM" not in overrides:
+                errors["r_caudal_dil_BM"] = err_txt
+
+    # 1. Errores HART en canales habilitados
+    channels = _HART_CHANNELS_CACHE or []
+    with _HART_CACHE_LOCK:
+        hart_snapshot = {idx: dict(res) for idx, res in _HART_LATEST_RESULTS.items()}
+    for ch in channels:
+        if not ch.get("enabled", 1):
+            continue
+        idx = int(ch["channel_idx"])
+        res = hart_snapshot.get(idx)
+        if not res or res.get("connected"):
+            continue
+        cfg_min = {
+            "instrument_type": ch.get("instrument_type", "NONE") or "NONE",
+            "pv_vars": {i: (ch.get(f"pv{i}_var") or "").strip() for i in range(1, 5)},
+        }
+        err_txt = res.get("error") or "Error HART"
+        for var_name in hart_target_vars(cfg_min):
+            if hasattr(V, "modbus_owns") and V.modbus_owns(var_name):
+                continue
+            _add_err(var_name, err_txt)
+
+    # 2. Errores Modbus RTU en comandos con error activo
+    with _MODBUS_CMD_LOCK:
+        cmd_snapshot = {cid: dict(st) for cid, st in _MODBUS_CMD_VALUES.items()}
+    for cid, st in cmd_snapshot.items():
+        if not st.get("connected") and st.get("error"):
+            err_txt = st["error"]
+            for v_name in _MODBUS_CMD_VARS_CACHE.get(cid, []):
+                if hasattr(V, "hart_owns") and V.hart_owns(v_name):
+                    continue
+                _add_err(v_name, err_txt)
+
+    return errors
+
+_HART_PV_COLS_OK = False
+
+def _ensure_hart_pv_columns():
+    """Garantiza columnas pv1_var..pv4_var (variable destino de cada PV) en hart_channel_config."""
+    global _HART_PV_COLS_OK
+    if _HART_PV_COLS_OK:
+        return
+    for col in ("pv1_var", "pv2_var", "pv3_var", "pv4_var"):
+        try:
+            db_exec(f"ALTER TABLE hart_channel_config ADD COLUMN IF NOT EXISTS {col} VARCHAR(100) NOT NULL DEFAULT ''", fetch=False)
+        except Exception:
+            pass
+    _HART_PV_COLS_OK = True
+
 
 def _hart_background_poller():
     """Hilo daemon que lee TODOS los canales HART habilitados en un ciclo fijo de 1.0 s.
@@ -127,15 +295,16 @@ def _hart_background_poller():
       - Todos los canales habilitados se leen en lote (1 sola trama Modbus cuando es
         posible) y se inyectan simultáneamente en V cada 1.0 segundo exacto.
     """
-    from comunicacion_hart import leer_lote_hart
+    from comunicacion_hart import leer_lote_hart, reset_hart_channel_vars
     hart_logger = logging.getLogger("orinoco.hart.poller")
     hart_logger.info("Poller HART iniciado (ciclo fijo %.1fs para todos los canales)" % _HART_POLL_INTERVAL)
 
     while True:
         t_cycle = time.monotonic()
+        enabled_cfgs = []
         try:
-            # 1. Cargar configuracion de canales desde la BD
-            channels = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx")
+            # 1. Cargar configuracion de canales desde caché en RAM (refresca cada 5s o al guardar)
+            channels = _get_hart_channels_cached()
             if not channels:
                 channels = [
                     {
@@ -186,29 +355,59 @@ def _hart_background_poller():
                     'hart_device_index':   dev_index,
                     'hart_device_address': ch.get('hart_device_address', dev_index + 1),
                     'instrument_type':     instrument_type,
+                    'pv_vars':             {i: (ch.get(f'pv{i}_var') or '').strip() for i in range(1, 5)},
                 })
 
             # 3. Leer TODOS los canales habilitados juntos y actualizar V simultáneamente
             if enabled_cfgs:
                 batch_results = leer_lote_hart(enabled_cfgs)
+                cfg_by_idx = {c['channel_idx']: c for c in enabled_cfgs}
                 now_mono = time.monotonic()
+                any_gw_ok = any(
+                    r.get("connected") or r.get("error") == "Desc."
+                    for r in batch_results.values()
+                )
+                first_err = ""
+                to_reset = []
                 with _HART_CACHE_LOCK:
                     _HART_GLOBAL["last_attempt"] = now_mono
                     for idx, result in batch_results.items():
                         _HART_LATEST_RESULTS[idx] = result
-                        if result.get("connected"):
-                            _HART_GLOBAL["last_success"] = now_mono
-                            _HART_GLOBAL["last_error"] = ""
-                        elif result.get("error") and "Deshabilitado" not in result.get("error", ""):
-                            _HART_GLOBAL["last_error"] = result["error"]
+                        if not result.get("connected"):
+                            err = result.get("error", "")
+                            if err and "Deshabilitado" not in err and err != "Desc." and not first_err:
+                                first_err = err
+                            if idx in cfg_by_idx:
+                                to_reset.append(cfg_by_idx[idx])
+                    if any_gw_ok:
+                        _HART_GLOBAL["last_success"] = now_mono
+                        _HART_GLOBAL["last_error"] = ""
+                    elif first_err:
+                        _HART_GLOBAL["last_error"] = first_err
+                for cfg_r in to_reset:
+                    try:
+                        reset_hart_channel_vars(cfg_r)
+                    except Exception:
+                        pass
+                try:
+                    socketio.emit("hart_live", _build_hart_live_payload())
+                except Exception:
+                    pass
 
         except Exception as ex:
             hart_logger.error(f"[Poller] Error inesperado en loop HART: {ex}")
+            for c in enabled_cfgs:
+                try:
+                    reset_hart_channel_vars(c)
+                except Exception:
+                    pass
             with _HART_CACHE_LOCK:
                 _HART_GLOBAL["last_error"] = f"Poller error: {ex}"
 
-        # 4. Dormir solo el tiempo restante para mantener un periodo EXACTO de 1.0 s
+        # 4. Dormir solo el tiempo restante para mantener el ciclo fijo
         elapsed = time.monotonic() - t_cycle
+        if elapsed > 1.0:
+            hart_logger.warning(f"[Poller] Ciclo HART lento: {elapsed:.2f}s")
         remaining = _HART_POLL_INTERVAL - elapsed
         if remaining > 0:
             time.sleep(remaining)
@@ -396,6 +595,30 @@ def _load_configuracion_actual_from_db():
                 logger.info(f"⚙️ PID PIC-01 restaurado desde BD: modo={modo}, SP={sp}, CV_man={cv_man}, Kp={kp}, Ki={ki}, Kd={kd}")
     except Exception as e:
         logger.error(f"❌ Error al restaurar configuracion_actual desde BD: {e}")
+
+
+_PROPIEDADES_DB_KEYS = {
+    "r_d_D_ref", "r_d_Oil_ref", "r_S_D_ref", "r_S_Oil_ref",
+    "r_yg", "r_PA", "r_R_gas", "r_Pc_Gas", "r_k_mp",
+    "r_A_ds", "r_B_ds", "r_C_ds", "r_D_ds", "r_E_ds",
+    "r_RE_L_M", "r_RE_W_M",
+}
+
+
+def _load_propiedades_from_db():
+    """Restaura las propiedades físicas y umbrales de Reynolds desde propiedades_config a V."""
+    try:
+        rows = db_exec("SELECT parametro, valor FROM propiedades_config")
+        restored = 0
+        for r in (rows or []):
+            key = r.get("parametro")
+            val = r.get("valor")
+            if key in _PROPIEDADES_DB_KEYS and val is not None and hasattr(V, key):
+                setattr(V, key, float(val))
+                restored += 1
+        logger.info(f"⚙️ Propiedades físicas restauradas desde BD: {restored} parámetros (r_RE_L_M={V.r_RE_L_M}, r_RE_W_M={V.r_RE_W_M})")
+    except Exception as e:
+        logger.error(f"❌ Error al restaurar propiedades_config desde BD: {e}")
 
 
 def _init_and_load_prueba_config():
@@ -814,23 +1037,26 @@ def websocket_updater():
                     logger.error(f"Error al registrar fin de prueba: {ex_end}")
                 _LAST_PRUEBA_EN_PROGRESO = False
 
-            # ── Leer datos de Coriolis desde base de datos ──
-            coriolis_data = {}
-            try:
-                coriolis_rows = db_exec(
-                    "SELECT var_name, current_val FROM modbus_rtu_variables WHERE var_name IN ('Coriolis_Density', 'Coriolis_Temp', 'Coriolis_Vol_flow_Rate')"
-                )
-                if coriolis_rows:
-                    for row in coriolis_rows:
-                        coriolis_data[row["var_name"]] = float(row["current_val"]) if row["current_val"] is not None else 0.0
-            except Exception as e:
-                logger.error(f"Error reading Coriolis vars: {e}")
+            # ── Leer datos de Coriolis desde caché RAM (refresco BD cada 5 s) ──
+            global _CORIOLIS_CACHE_TS
+            now_mono_ws = time.monotonic()
+            if (now_mono_ws - _CORIOLIS_CACHE_TS) >= 5.0:
+                try:
+                    coriolis_rows = db_exec(
+                        "SELECT var_name, current_val FROM modbus_rtu_variables WHERE var_name IN ('Coriolis_Density', 'Coriolis_Temp', 'Coriolis_Vol_flow_Rate')"
+                    )
+                    if coriolis_rows is not None:
+                        for row in coriolis_rows:
+                            _CORIOLIS_CACHE[row["var_name"]] = float(row["current_val"]) if row["current_val"] is not None else 0.0
+                        _CORIOLIS_CACHE_TS = now_mono_ws
+                except Exception as e:
+                    logger.error(f"Error reading Coriolis vars: {e}")
 
             # Overrides manuales para Coriolis si están activos
             overrides = getattr(V, 'instrument_overrides', {})
-            c_dens = overrides.get("Coriolis_Density", coriolis_data.get("Coriolis_Density", 0.0))
-            c_temp = overrides.get("Coriolis_Temp", coriolis_data.get("Coriolis_Temp", 0.0))
-            c_flow = overrides.get("Coriolis_Vol_flow_Rate", coriolis_data.get("Coriolis_Vol_flow_Rate", 0.0))
+            c_dens = overrides.get("Coriolis_Density", _CORIOLIS_CACHE.get("Coriolis_Density", 0.0))
+            c_temp = overrides.get("Coriolis_Temp", _CORIOLIS_CACHE.get("Coriolis_Temp", 0.0))
+            c_flow = overrides.get("Coriolis_Vol_flow_Rate", _CORIOLIS_CACHE.get("Coriolis_Vol_flow_Rate", 0.0))
 
             # Sincronizar en V para alarmas y cálculos
             setattr(V, "Coriolis_Density", float(c_dens))
@@ -856,8 +1082,10 @@ def websocket_updater():
                 "r_v_oil_medida": round(V.r_v_oil_medida,     3),   # Viscosidad
                 "r_WC":        round(V.r_WC,                  2),   # WC Corte de Agua
                 "r_nivel_aux": round(V.r_nivel_aux,           2),   # Nivel aux
+                "dp_nivel_aux": round(float(getattr(V, "dp_nivel_aux", 0.0)), 3), # DP Nivel Aux (inH2O)
                 "r_Q_gas":     round(V.r_Q_gas,               3),   # Caudal de gas calculado
                 "r_Transmisor_Gas": round(getattr(V, "r_Transmisor_Gas", 0.0), 2), # DP Wedge Gas
+                "r_DP_gas":         round(getattr(V, "r_DP_gas", 0.0), 2),         # DP Gas (Wedge Gas)
                 # ── Tablas inferiores ─────────────────────────────────
                 "Est_Q_Liq":   round(V.r_Qb_Liquido_Estimado, 3),   # Est.Qliq
                 "Est_Q_Crudo": round(V.r_Q_Crudo_Estimado,    3),   # Est.Q.Crudo
@@ -977,16 +1205,25 @@ def websocket_updater():
                 "b_SEL_VLV_GAS_01": bool(V.b_SEL_VLV_GAS_01),
             }
 
+            # ── Forzar 0.0 en vista para variables en error de comunicación ──
+            comm_errors = _get_comm_errors()
+            for err_k in comm_errors:
+                if err_k in process_data:
+                    cur_v = process_data[err_k]
+                    if isinstance(cur_v, (int, float)) and not isinstance(cur_v, bool):
+                        process_data[err_k] = 0.0
+
             # ── Estado del Motor PLC ──
             plc_status = plc_engine.get_status()
 
-            # ── Check real-time DB status cada ~2 segundos (4 loops de 500ms) ──
-            if loop_count % 4 == 0:
+            # ── Check real-time DB status cada ~2 segundos (8 loops de 250ms) ──
+            if loop_count % 8 == 0:
                 ping_db()
 
             # ── Emitir todo al frontend vía SocketIO ──
             socketio.emit("process_data", {
                 "process":      process_data,
+                "comm_errors":  comm_errors,
                 "pid_nivel":    pid_nivel_data,
                 "pid_presion":  pid_presion_data,
                 "plc":          plc_status,
@@ -995,9 +1232,9 @@ def websocket_updater():
                 "instrument_selection": instrument_selection_data,
             })
 
-            # ── Guardar histórico en DB cada 10 s (10 × 1000 ms ciclo) ──
+            # ── Guardar histórico en DB cada ~5 s (20 × 250 ms ciclo) ──
             loop_count += 1
-            if loop_count >= 10:
+            if loop_count >= 20:
                 loop_count = 0
                 _persist_lecturas(process_data)
                 _check_and_record_alarmas()
@@ -1005,7 +1242,7 @@ def websocket_updater():
         except Exception as e:
             logger.error(f"WebSocket Updater error: {e}")
 
-        time.sleep(0.5)
+        time.sleep(0.25)
 
 
 # ── Estado de alarmas previo para detección de bordes ──────────────────────
@@ -1019,7 +1256,7 @@ _ALARM_VAR_MAP = {
     "PDI-01":                 "r_PDT_01",
     "PDI-02":                 "r_PDT_02",
     "PDI-03":                 "r_PDT_03",
-    "PDI-04":                 "r_Transmisor_Gas",
+    "PDI-04":                 "r_DP_gas",
     "PI-01":                  "r_P_Gas",
     "PI-02":                  "r_P_Oil",
     "TI-01":                  "r_T_Oil_C",
@@ -1144,7 +1381,7 @@ def _persist_lecturas(data: dict):
         "VI-01": "r_v_oil_medida",
         "WC": "r_WC",
         "NIV-AUX": "r_nivel_aux",
-        "PDI-04": "r_Transmisor_Gas",
+        "PDI-04": "r_DP_gas",
         "PI-02": "r_P_Oil",
         "Coriolis_Density": "Coriolis_Density",
         "Coriolis_Temp": "Coriolis_Temp",
@@ -1156,12 +1393,24 @@ def _persist_lecturas(data: dict):
         "Q_AGUA": "Q_Agua",
         "Q_GAS": "Q_Gas"
     }
+    # Variables internas de V seleccionadas en Config de Reporte (se guardan como 'V.<nombre>')
+    try:
+        extra_v = _report_config_load().get('variables_v', [])
+    except Exception:
+        extra_v = []
+    for _vn in extra_v:
+        mapping[f"V.{_vn}"] = None
     vals = []
     for db_tag, data_key in mapping.items():
-        v = data.get(data_key, 0)
+        if data_key is None:
+            v = getattr(V, db_tag[2:], 0)
+        else:
+            v = data.get(data_key, 0)
         try:
             v_f = float(v) if v is not None else 0.0
         except (ValueError, TypeError):
+            v_f = 0.0
+        if not math.isfinite(v_f):
             v_f = 0.0
         vals.extend([db_tag, v_f, _ACTIVE_PRUEBA_ID])
     placeholders = ", ".join(["(%s, %s, %s)"] * len(mapping))
@@ -1492,9 +1741,10 @@ def toggle_simulacion():
 # en la respuesta GET pero se ignoran en el POST.
 _CALIB_WRITABLE = {
     # Wedge Gas
-    "r_D_wedge_gas", "r_h_wedge_gas", "r_k_mp",
+    "r_D_wedge_gas", "r_h_wedge_gas", "r_k_mp", "r_K_wedge_gas",
     # Wedge Crudo
-    "r_D_Wedge", "r_m", "r_K_wedge",
+    "r_D_Wedge", "r_m",
+    "r_K_wedge_A", "r_K_wedge_B", "r_K_wedge_C", "r_K_wedge_D",
     # Laminar
     "r_d_L", "r_L", "r_N_Tubos",
     "r_AK_L", "r_BK_L", "r_CK_L",
@@ -1508,18 +1758,25 @@ def get_calibracion():
         "r_D_wedge_gas":  getattr(V, "r_D_wedge_gas",  0.0),
         "r_h_wedge_gas":  getattr(V, "r_h_wedge_gas",  0.0),
         "r_k_mp":         getattr(V, "r_k_mp",          0.0),
+        "r_K_wedge_gas":  getattr(V, "r_K_wedge_gas",   1.0),
         "r_DP_gas":       round(getattr(V, "r_DP_gas", 0.0), 2),  # crudo en inH2O
         "r_DP_gas_PK":    round(getattr(V, "r_DP_gas_PK",   0.0), 3),  # solo lectura
         "r_Beta_mp":      round(getattr(V, "r_Beta_mp",     0.0), 4),  # solo lectura
-        "r_Ao_cd":        round(getattr(V, "r_Ao_cd",       0.0), 6),  # solo lectura
+        "r_Ao_mp":        round(getattr(V, "r_Ao_mp",       0.0), 6),  # solo lectura (Wedge Gas mm²)
         "r_Y1":           round(getattr(V, "r_Y1",          0.0), 4),  # solo lectura
         # ── Wedge Crudo ──
         "r_D_Wedge":      getattr(V, "r_D_Wedge",  0.0),
         "r_m":            getattr(V, "r_m",          0.0),
-        "r_K_wedge":      getattr(V, "r_K_wedge",   1.0),
+        "r_K_wedge_A":    getattr(V, "r_K_wedge_A", 0.0),
+        "r_K_wedge_B":    getattr(V, "r_K_wedge_B", 0.0),
+        "r_K_wedge_C":    getattr(V, "r_K_wedge_C", 0.0),
+        "r_K_wedge_D":    getattr(V, "r_K_wedge_D", 1.0),
+        "r_K_wedge":      round(getattr(V, "r_K_wedge", 1.0), 6),
+        "r_DP_W":         float(getattr(V, "r_DP_W", 0.0)),
         "r_PDT_02":       round(getattr(V, "r_PDT_02",  0.0), 3),      # solo lectura
         "r_RE_W":         round(getattr(V, "r_RE_W",    0.0), 1),      # solo lectura
         "r_Qb_Liquido_W": round(getattr(V, "r_Qb_Liquido_W", 0.0), 1),# solo lectura
+        "r_Ao_cd":        round(getattr(V, "r_Ao_cd",       0.0), 6),  # solo lectura (Wedge Crudo mm²)
         # ── Laminar ──
         "r_d_L":          getattr(V, "r_d_L",    0.0),
         "r_L":            getattr(V, "r_L",      0.0),
@@ -1546,6 +1803,14 @@ def set_calibracion():
                 updated.append(key)
             except (TypeError, ValueError):
                 pass
+    if any(k in updated for k in ("r_K_wedge_A", "r_K_wedge_B", "r_K_wedge_C", "r_K_wedge_D")):
+        dp_w = float(getattr(V, "r_DP_W", 0.0))
+        V.r_K_wedge = (
+            float(getattr(V, "r_K_wedge_A", 0.0)) * (dp_w ** 3)
+            + float(getattr(V, "r_K_wedge_B", 0.0)) * (dp_w ** 2)
+            + float(getattr(V, "r_K_wedge_C", 0.0)) * dp_w
+            + float(getattr(V, "r_K_wedge_D", 1.0))
+        )
     if updated:
         try:
             from fase1_sistema import save_retained_vars
@@ -2137,6 +2402,14 @@ _INSTRUMENT_MAPPING = {
         "daq": ["r_Local_4_I_Ch7Data"],
         "hart": ["CORTE_AGUA"]
     },
+    "PDI-04": {
+        "daq": ["r_Local_4_I_Ch3Data"],
+        "hart": ["WEDGE_GAS"]
+    },
+    "PI-02": {
+        "daq": ["r_Local_4_I_Ch1Data"],
+        "hart": ["WEDGE_LIQ"]
+    },
     "NIV-AUX": {
         "daq": [],
         "hart": ["NIVEL_AUXILIAR"]
@@ -2237,6 +2510,7 @@ def _sync_daq_hart_enabled_state(instrumento, modo_manual):
                 [enabled_val] + hart_types,
                 fetch=False
             )
+            _invalidate_hart_channels_cache()
     else:
         daq_vars = mapping.get("daq", [])
         if daq_vars:
@@ -2291,12 +2565,36 @@ def post_alarma(instrumento):
             (val_man, instrumento, inst_upper),
             fetch=False
         )
+        if instrumento in _CORIOLIS_CACHE:
+            _CORIOLIS_CACHE[instrumento] = float(val_man)
     
     # Sincronizar fallas de presion (r_falla_presion_gas, r_falla_presion_crudo)
     if inst_upper in ('PI-01', 'PI-02'):
         _sync_falla_presion()
+    if inst_upper == 'NIV-AUX':
+        _sync_nivel_aux_raw_range()
         
     return jsonify({"ok": True})
+
+
+def _sync_nivel_aux_raw_range():
+    """Sincroniza DP_min (RAW_L) y DP_max (RAW_H) de NIV-AUX para escalar dp_nivel_aux -> r_nivel_aux (%)."""
+    try:
+        rows = db_exec("SELECT RAW_L, RAW_H FROM tabla_configuracion_alarma WHERE instrumento='NIV-AUX'")
+        if rows:
+            r = rows[0]
+            dp_min = float(r["RAW_L"]) if r.get("RAW_L") is not None else 0.0
+            dp_max = float(r["RAW_H"]) if r.get("RAW_H") is not None else 60.0
+            V.r_dp_nivel_aux_min = dp_min
+            V.r_dp_nivel_aux_max = dp_max
+            overrides = getattr(V, "instrument_overrides", {})
+            if "r_nivel_aux" not in overrides and (V.hart_owns("dp_nivel_aux") or V.modbus_owns("dp_nivel_aux")):
+                span = dp_max - dp_min
+                pct = ((float(getattr(V, "dp_nivel_aux", 0.0)) - dp_min) / span) * 100.0 if abs(span) > 1e-9 else 0.0
+                V.r_nivel_aux = max(0.0, min(100.0, pct))
+    except Exception as e:
+        logger.warning(f"Error sincronizando rango RAW de NIV-AUX: {e}")
+
 
 def _sync_falla_presion():
     """Sincroniza V.r_falla_presion_gas y crudo con el SP_HH de PI-01 y PI-02"""
@@ -2321,7 +2619,7 @@ def _apply_manual_override(instrumento, modo_manual, valor_manual):
         "PDI-01":                 "r_PDT_01",
         "PDI-02":                 "r_PDT_02",
         "PDI-03":                 "r_PDT_03",
-        "PDI-04":                 "r_Transmisor_Gas",
+        "PDI-04":                 "r_DP_gas",
         "PI-01":                  "r_P_Gas",
         "PI-02":                  "r_P_Oil",
         "TI-01":                  "r_T_Oil_C",
@@ -2349,6 +2647,10 @@ def _apply_manual_override(instrumento, modo_manual, valor_manual):
                 V.instrument_overrides[tag] = val_f
                 if hasattr(V, tag):
                     setattr(V, tag, val_f)
+                if tag == "r_DP_gas":
+                    V.instrument_overrides["r_Transmisor_Gas"] = val_f
+                    if hasattr(V, "r_Transmisor_Gas"):
+                        V.r_Transmisor_Gas = val_f
             except Exception:
                 pass
         elif False and modo_manual and valor_manual is not None:
@@ -2357,10 +2659,16 @@ def _apply_manual_override(instrumento, modo_manual, valor_manual):
                 V.instrument_overrides[tag] = val_f
                 if hasattr(V, tag):
                     setattr(V, tag, val_f)
+                if tag == "r_DP_gas":
+                    V.instrument_overrides["r_Transmisor_Gas"] = val_f
+                    if hasattr(V, "r_Transmisor_Gas"):
+                        V.r_Transmisor_Gas = val_f
             except Exception:
                 pass
         else:
             V.instrument_overrides.pop(tag, None)
+            if tag == "r_DP_gas":
+                V.instrument_overrides.pop("r_Transmisor_Gas", None)
             if hasattr(V, tag):
                 pass  # Auto: solo se libera el override; la fuente activa (HART/Modbus/DAQ) repone el valor real. No se fuerza 0.0.
 
@@ -2536,6 +2844,176 @@ def exportar_historico_alarmas_excel():
 # Reportes / Histórico
 # ─────────────────────────────────────────────────────────────
 
+_REPORT_INSTR_ORDEN = [
+    "FI-03", "PI-01", "PI-02", "TI-01", "TI-02", "LI-01", "NIV-AUX",
+    "PDI-01", "PDI-03", "PDI-02", "PDI-04", "GAS-01", "VI-01", "WC",
+    "Coriolis_Density", "Coriolis_Temp", "Coriolis_Vol_flow_Rate",
+    "Q_LIQ", "Q_CRUDO", "Q_NETO", "Q_DIL", "Q_AGUA", "Q_GAS"
+]
+
+_REPORT_DESC = {
+    "FI-03": "Flujo Gas Vortex",
+    "PI-01": "Presión de Entrada",
+    "PI-02": "Presión Líquido / Wedge",
+    "TI-01": "Temperatura de Entrada",
+    "TI-02": "Temperatura Proceso",
+    "LI-01": "Nivel del Separador",
+    "NIV-AUX": "Nivel Auxiliar",
+    "PDI-01": "Diferencial de Presión Lam. A",
+    "PDI-03": "Diferencial de Presión Lam. B",
+    "PDI-02": "Diferencial de Presión Wedge",
+    "PDI-04": "Diferencial de Presión Wedge Gas",
+    "GAS-01": "Porcentaje de Gas",
+    "VI-01": "Viscosidad del Crudo",
+    "WC": "Corte de Agua",
+    "Coriolis_Density": "Densidad Coriolis",
+    "Coriolis_Temp": "Temperatura Coriolis",
+    "Coriolis_Vol_flow_Rate": "Caudal Coriolis",
+    "Q_LIQ": "Caudal Líquido Medido",
+    "Q_CRUDO": "Caudal Crudo Medido",
+    "Q_NETO": "Caudal Neto Medido",
+    "Q_DIL": "Caudal Diluente Medido",
+    "Q_AGUA": "Caudal Agua Medido",
+    "Q_GAS": "Caudal Gas Medido"
+}
+_REPORT_UNID = {
+    "FI-03": "MSCFD",
+    "PI-01": "PSIG",
+    "PI-02": "psia",
+    "TI-01": "°C",
+    "TI-02": "°C",
+    "LI-01": "%",
+    "NIV-AUX": "%",
+    "PDI-01": "inH2O",
+    "PDI-03": "inH2O",
+    "PDI-02": "inH2O",
+    "PDI-04": "inH2O",
+    "GAS-01": "%",
+    "VI-01": "CP",
+    "WC": "%",
+    "Coriolis_Density": "gr/cm³",
+    "Coriolis_Temp": "°F",
+    "Coriolis_Vol_flow_Rate": "BB/D",
+    "Q_LIQ": "BBLD",
+    "Q_CRUDO": "BBLD",
+    "Q_NETO": "BBLD",
+    "Q_DIL": "BBLD",
+    "Q_AGUA": "BBLD",
+    "Q_GAS": "MCFD"
+}
+
+_REPORT_META_LABELS = [
+    "ID de Prueba", "Código de Pozo", "Lugar", "Pozo", "Método de Producción", "RPM",
+    "Inyección Diluente", "Temperatura Yacimiento (°C)", "API Formación", "API Mezcla",
+    "API Diluente", "Caudal Diluente (BPD)", "Duración de Prueba (Horas)",
+    "Fecha Inicio", "Fecha Fin", "Estado de la Prueba",
+]
+_REPORT_CONFIG_FILE = os.path.join(APP_DIR, "report_config.json")
+
+
+def _report_config_default():
+    return {"instrumentos": list(_REPORT_INSTR_ORDEN), "meta": list(_REPORT_META_LABELS), "hoja_condiciones": True, "variables_v": []}
+
+
+def _report_listar_variables_v():
+    """Atributos numéricos/booleanos públicos del objeto global V."""
+    out = []
+    vistos = set()
+
+    def _agregar(name, val):
+        if not isinstance(name, str) or name.startswith('_') or name in vistos:
+            return
+        if isinstance(val, (str, bytes, list, dict, tuple, set)):
+            return
+        if isinstance(val, bool):
+            tipo = "bool"
+            clean_val = val
+        elif isinstance(val, int):
+            tipo = "int"
+            clean_val = val
+        elif isinstance(val, float):
+            tipo = "real"
+            clean_val = round(val, 4) if math.isfinite(val) else 0.0
+        else:
+            return
+        vistos.add(name)
+        out.append({"name": name, "tipo": tipo, "valor": clean_val})
+
+    for name, val in list(vars(V).items()):
+        _agregar(name, val)
+
+    for extra_attr in ("hart_values", "modbus_values"):
+        extra_map = getattr(V, extra_attr, None)
+        if isinstance(extra_map, dict):
+            for name, val in list(extra_map.items()):
+                _agregar(name, val)
+
+    orden_tipo = {"real": 0, "int": 1, "bool": 2}
+    out.sort(key=lambda x: (orden_tipo.get(x["tipo"], 9), x["name"].lower()))
+    return out
+
+
+def _report_config_load():
+    cfg = _report_config_default()
+    try:
+        with open(_REPORT_CONFIG_FILE, 'r', encoding='utf-8') as f:
+            saved = json.load(f)
+        if isinstance(saved.get('instrumentos'), list):
+            cfg['instrumentos'] = [t for t in saved['instrumentos'] if t in _REPORT_INSTR_ORDEN]
+        if isinstance(saved.get('meta'), list):
+            cfg['meta'] = [m for m in saved['meta'] if m in _REPORT_META_LABELS]
+        if 'hoja_condiciones' in saved:
+            cfg['hoja_condiciones'] = bool(saved['hoja_condiciones'])
+        if isinstance(saved.get('variables_v'), list):
+            cfg['variables_v'] = [str(n) for n in saved['variables_v'] if isinstance(n, str)][:300]
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logger.warning(f'No se pudo leer report_config.json: {e}')
+    return cfg
+
+
+@app.route("/api/reportes/config", methods=["GET"])
+def get_report_config():
+    descs = dict(_REPORT_DESC)
+    unids = dict(_REPORT_UNID)
+    try:
+        for d in (db_exec("SELECT instrumento, descripcion, unidad FROM tabla_configuracion_alarma") or []):
+            if d["instrumento"] in descs:
+                if d.get("descripcion"): descs[d["instrumento"]] = d["descripcion"]
+                if d.get("unidad"): unids[d["instrumento"]] = d["unidad"]
+    except Exception:
+        pass
+    return jsonify({
+        "config": _report_config_load(),
+        "catalogo": {
+            "instrumentos": [{"tag": t, "descripcion": descs[t], "unidad": unids[t]} for t in _REPORT_INSTR_ORDEN],
+            "meta": list(_REPORT_META_LABELS),
+            "variables_v": _report_listar_variables_v(),
+        },
+    })
+
+
+@app.route("/api/reportes/config", methods=["POST"])
+def save_report_config():
+    data = request.get_json(silent=True) or {}
+    instr = [t for t in _REPORT_INSTR_ORDEN if t in (data.get('instrumentos') or [])]
+    meta = [m for m in _REPORT_META_LABELS if m in (data.get('meta') or [])]
+    validas = {x["name"] for x in _report_listar_variables_v()}
+    vv = []
+    for n in (data.get('variables_v') or []):
+        if isinstance(n, str) and n in validas and n not in vv:
+            vv.append(n)
+    if not instr and not vv:
+        return jsonify({"ok": False, "error": "Seleccione al menos una variable"}), 400
+    cfg = {'instrumentos': instr, 'meta': meta, 'hoja_condiciones': bool(data.get('hoja_condiciones', True)), 'variables_v': vv}
+    try:
+        with open(_REPORT_CONFIG_FILE, 'w', encoding='utf-8') as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True, "config": cfg})
+
 @app.route("/api/reportes/descargar", methods=["GET"])
 def descargar_reporte():
     prueba_id = request.args.get("prueba_id")
@@ -2633,63 +3111,15 @@ def descargar_reporte():
         pivoted[ts_str][r["instrumento"]] = r["valor"]
         
     sorted_ts = sorted(pivoted.keys())
-    instrumentos_orden = [
-        "FI-03", "PI-01", "PI-02", "TI-01", "TI-02", "LI-01", "NIV-AUX",
-        "PDI-01", "PDI-03", "PDI-02", "PDI-04", "GAS-01", "VI-01", "WC",
-        "Coriolis_Density", "Coriolis_Temp", "Coriolis_Vol_flow_Rate",
-        "Q_LIQ", "Q_CRUDO", "Q_NETO", "Q_DIL", "Q_AGUA", "Q_GAS"
-    ]
-    
-    descripciones = {
-        "FI-03": "Flujo Gas Vortex",
-        "PI-01": "Presión de Entrada",
-        "PI-02": "Presión Líquido / Wedge",
-        "TI-01": "Temperatura de Entrada",
-        "TI-02": "Temperatura Proceso",
-        "LI-01": "Nivel del Separador",
-        "NIV-AUX": "Nivel Auxiliar",
-        "PDI-01": "Diferencial de Presión Lam. A",
-        "PDI-03": "Diferencial de Presión Lam. B",
-        "PDI-02": "Diferencial de Presión Wedge",
-        "PDI-04": "Diferencial de Presión Wedge Gas",
-        "GAS-01": "Porcentaje de Gas",
-        "VI-01": "Viscosidad del Crudo",
-        "WC": "Corte de Agua",
-        "Coriolis_Density": "Densidad Coriolis",
-        "Coriolis_Temp": "Temperatura Coriolis",
-        "Coriolis_Vol_flow_Rate": "Caudal Coriolis",
-        "Q_LIQ": "Caudal Líquido Medido",
-        "Q_CRUDO": "Caudal Crudo Medido",
-        "Q_NETO": "Caudal Neto Medido",
-        "Q_DIL": "Caudal Diluente Medido",
-        "Q_AGUA": "Caudal Agua Medido",
-        "Q_GAS": "Caudal Gas Medido"
-    }
-    unidades = {
-        "FI-03": "MSCFD",
-        "PI-01": "PSIG",
-        "PI-02": "psia",
-        "TI-01": "°C",
-        "TI-02": "°C",
-        "LI-01": "%",
-        "NIV-AUX": "%",
-        "PDI-01": "inH2O",
-        "PDI-03": "inH2O",
-        "PDI-02": "inH2O",
-        "PDI-04": "inH2O",
-        "GAS-01": "%",
-        "VI-01": "CP",
-        "WC": "%",
-        "Coriolis_Density": "gr/cm³",
-        "Coriolis_Temp": "°F",
-        "Coriolis_Vol_flow_Rate": "BB/D",
-        "Q_LIQ": "BBLD",
-        "Q_CRUDO": "BBLD",
-        "Q_NETO": "BBLD",
-        "Q_DIL": "BBLD",
-        "Q_AGUA": "BBLD",
-        "Q_GAS": "MCFD"
-    }
+    _rep_cfg = _report_config_load()
+    instrumentos_orden = [t for t in _REPORT_INSTR_ORDEN if t in _rep_cfg['instrumentos']]
+    descripciones = dict(_REPORT_DESC)
+    unidades = dict(_REPORT_UNID)
+    for _vn in _rep_cfg.get('variables_v', []):
+        _t = f"V.{_vn}"
+        instrumentos_orden.append(_t)
+        descripciones[_t] = "Variable interna"
+        unidades[_t] = "-"
     try:
         db_descs = db_exec("SELECT instrumento, descripcion, unidad FROM tabla_configuracion_alarma")
         for d in (db_descs or []):
@@ -2865,6 +3295,7 @@ def descargar_reporte():
             ("Estado de la Prueba", prueba_meta.get("estado", "-"))
         ]
         
+        meta_fields = [mf for mf in meta_fields if mf[0] in _rep_cfg['meta']]
         for i, (lbl, val) in enumerate(meta_fields):
             if isinstance(val, datetime):
                 val = val.strftime("%Y-%m-%d %H:%M:%S")
@@ -3126,6 +3557,9 @@ def descargar_reporte():
                 val_str = str(cell.value)
                 max_len = max(max_len, len(val_str))
         ws2.column_dimensions[col_letter].width = max(max_len + 4, 12)
+        
+    if not _rep_cfg['hoja_condiciones']:
+        wb.remove(ws2)
         
     # Guardar en memoria y retornar como send_file
     output = io.BytesIO()
@@ -3811,38 +4245,12 @@ def post_hart_reboot():
 @app.route("/api/hart/live", methods=["GET"])
 def get_hart_live():
     """Devuelve el estado global y canales HART desde la caché (no bloquea)."""
-    import time as _time
-    from datetime import datetime
-    with _HART_CACHE_LOCK:
-        results_list = [
-            {"channel_idx": idx, **res}
-            for idx, res in sorted(_HART_LATEST_RESULTS.items())
-        ]
-        ls = _HART_GLOBAL["last_success"]
-        data_age_s = (_time.monotonic() - ls) if ls else 0.0
-        stale = data_age_s > 10.0 if ls else True
-        connected = (ls is not None) and not stale
-        cooldown_left = max(0.0, _HART_POLL_INTERVAL - (_time.monotonic() - _HART_GLOBAL["last_attempt"]))
-        last_error = _HART_GLOBAL["last_error"]
-        
-    return jsonify({
-        "connected": connected,
-        "stale": stale,
-        "data_age_s": round(data_age_s, 1),
-        "last_error": last_error,
-        "retry_in_s": round(cooldown_left, 1),
-        "ts": datetime.now().strftime("%H:%M:%S"),
-        "mode": HART_CONFIG.get("mode", "tcp"),
-        "ip": HART_CONFIG.get("ip", "192.168.255.1"),
-        "port": HART_CONFIG.get("port", 502),
-        "com_port": HART_CONFIG.get("com_port", "COM3"),
-        "baudrate": HART_CONFIG.get("baudrate", 9600),
-        "channels": results_list
-    })
+    return jsonify(_build_hart_live_payload())
 
 @app.route("/api/hart/config/channels", methods=["GET"])
 def get_hart_channels_config():
     """Retorna la configuración de los 15 canales HART desde la BD."""
+    _ensure_hart_pv_columns()
     rows = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx")
     return jsonify(rows or [])
 
@@ -3891,6 +4299,112 @@ def _hart_disable_conflicting_daq(channel_idx):
     return disabled
 
 
+def _hart_var_conflicts(channel_idx, var_names):
+    """
+    Detecta d\u00f3nde est\u00e1 ya en uso cada variable `var_names` (fuera de pvN_var del canal `channel_idx`).
+    Retorna lista de { var, kind, where, releasable, ref }.
+    kind: hart_custom | hart_role | modbus | daq | manual
+    """
+    _ensure_hart_pv_columns()
+    out = []
+    pv_map = _get_process_vars_map()
+    ch_rows = db_exec("SELECT * FROM hart_channel_config ORDER BY channel_idx") or []
+    for var in var_names:
+        if not var:
+            continue
+        info = pv_map.get(var) or {}
+        tag = info.get("tag")
+        # 1) Otro canal/PV HART con asignaci\u00f3n personalizada
+        for r in ch_rows:
+            ci = int(r["channel_idx"])
+            if ci == int(channel_idx):
+                continue
+            for n in range(1, 5):
+                if (r.get(f"pv{n}_var") or "").strip() == var:
+                    out.append({"var": var, "kind": "hart_custom", "releasable": True,
+                                "ref": {"channel_idx": ci, "pv": n},
+                                "where": f"Configuraci\u00f3n HART \u2192 slot {ci + 1} ({r.get('description') or r.get('v_name')}), PV{n}"})
+        # 2) Otro canal HART habilitado que inyecta la variable por su rol
+        role_types = list(info.get("hart_types") or [])
+        if var == "r_T_Oil_C":
+            role_types = ["WEDGE_LIQ"]
+        if role_types:
+            for r in ch_rows:
+                ci = int(r["channel_idx"])
+                has_custom = any((r.get(f"pv{n}_var") or "").strip() for n in range(1, 5))
+                if ci != int(channel_idx) and r.get("enabled") and not has_custom and r.get("instrument_type") in role_types:
+                    out.append({"var": var, "kind": "hart_role", "releasable": False, "ref": {"channel_idx": ci},
+                                "where": f"Configuraci\u00f3n HART \u2192 slot {ci + 1} ({r.get('description') or r.get('v_name')}), inyecci\u00f3n autom\u00e1tica por rol {r.get('instrument_type')}"})
+        # 3) Modbus RTU
+        try:
+            mrows = db_exec(
+                """SELECT v.id, v.var_index, c.cmd_name, d.name AS dev_name
+                   FROM modbus_rtu_variables v
+                   LEFT JOIN modbus_rtu_commands c ON c.id = v.command_id
+                   LEFT JOIN modbus_rtu_devices d ON d.id = c.device_id
+                   WHERE v.var_name=%s AND v.is_process_var=1""", (var,)) or []
+        except Exception:
+            mrows = []
+        for m in mrows:
+            out.append({"var": var, "kind": "modbus", "releasable": True, "ref": {"id": m["id"]},
+                        "where": f"Configuraci\u00f3n Modbus \u2192 dispositivo '{m.get('dev_name') or '?'}', comando '{m.get('cmd_name') or '?'}', variable #{int(m.get('var_index') or 0) + 1}"})
+        # 4) DAQ 4-20 mA
+        dch = info.get("daq_ch")
+        if dch:
+            drows = db_exec("SELECT channel_addr FROM daq_channel_config WHERE v_name=%s AND enabled=1", (dch,)) or []
+            for dr in drows:
+                out.append({"var": var, "kind": "daq", "releasable": True, "ref": {"v_name": dch},
+                            "where": f"Entradas DAQ 4-20 mA \u2192 canal {dr.get('channel_addr')} ({dch})"})
+        # 5) Modo manual
+        if tag:
+            arows = db_exec("SELECT instrumento FROM tabla_configuracion_alarma WHERE (instrumento=%s OR UPPER(instrumento)=%s) AND modo_manual=1",
+                            (tag, tag.upper())) or []
+            if arows:
+                out.append({"var": var, "kind": "manual", "releasable": True, "ref": {"tag": tag},
+                            "where": f"Rangos y Alarmas \u2192 instrumento {tag} en modo Manual"})
+        elif hasattr(V, "instrument_overrides") and var in (V.instrument_overrides or {}):
+            out.append({"var": var, "kind": "manual", "releasable": True, "ref": {"var": var},
+                        "where": "Valor manual (override) activo"})
+    return out
+
+
+def _hart_release_conflicts(conflicts):
+    """Libera las otras fuentes para que el nuevo mapeo HART tome control de la variable."""
+    for c in conflicts:
+        try:
+            k, ref, var = c["kind"], c["ref"], c["var"]
+            if k == "hart_custom":
+                db_exec(f"UPDATE hart_channel_config SET pv{int(ref['pv'])}_var='' WHERE channel_idx=%s",
+                        (int(ref["channel_idx"]),), fetch=False)
+            elif k == "modbus":
+                db_exec("UPDATE modbus_rtu_variables SET is_process_var=0 WHERE id=%s", (ref["id"],), fetch=False)
+                if hasattr(V, "release_auto_source"):
+                    V.release_auto_source(var, "modbus")
+            elif k == "daq":
+                db_exec("UPDATE daq_channel_config SET enabled=0 WHERE v_name=%s", (ref["v_name"],), fetch=False)
+                _load_daq_channels_from_db()
+            elif k == "manual":
+                if "tag" in ref:
+                    db_exec("UPDATE tabla_configuracion_alarma SET modo_manual=0, valor_manual=NULL WHERE instrumento=%s OR UPPER(instrumento)=%s",
+                            (ref["tag"], ref["tag"].upper()), fetch=False)
+            if hasattr(V, "instrument_overrides"):
+                V.instrument_overrides.pop(var, None)
+        except Exception as e:
+            logger.warning(f"[HART] No se pudo liberar conflicto {c}: {e}")
+    _invalidate_hart_channels_cache()
+
+
+@app.route("/api/hart/check_vars", methods=["POST"])
+def hart_check_vars():
+    """Payload: { channel_idx, vars: [..] } \u2192 { conflicts: [...] } con d\u00f3nde est\u00e1 en uso cada variable."""
+    d = request.get_json() or {}
+    try:
+        return jsonify({"conflicts": _hart_var_conflicts(d.get("channel_idx", -1), [str(x).strip() for x in d.get("vars", [])])})
+    except Exception as e:
+        logger.warning(f"[HART] check_vars error: {e}")
+        return jsonify({"conflicts": [], "error": str(e)})
+
+
 @app.route("/api/hart/config/channels", methods=["POST"])
 def save_hart_channel_config():
     """
@@ -3920,15 +4434,29 @@ def save_hart_channel_config():
 
     modbus_addr = 1300 + dev_index * 10
 
+    _ensure_hart_pv_columns()
+    pvv = [str(d.get(f"pv{i}_var") or "").strip()[:100] for i in range(1, 5)]
+    # Validar que cada variable exista en V (si no, se descarta)
+    for _i, _n in enumerate(pvv):
+        if _n and not hasattr(V, _n):
+            logger.warning(f"[HART] pv{_i+1}_var '{_n}' no existe en V; se ignora")
+            pvv[_i] = ""
+
+    # Si alguna variable ya está en uso en otro lado, liberar esa fuente (el frontend ya pidió confirmación)
+    released = _hart_var_conflicts(d["channel_idx"], [n for n in pvv if n]) if any(pvv) and bool(d.get("enabled", True)) else []
+    _hart_release_conflicts(released)
+
     db_exec(
         """INSERT INTO hart_channel_config
              (channel_idx, v_name, description,
-              hart_device_index, hart_device_address, slave_id, enabled, instrument_type)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+              hart_device_index, hart_device_address, slave_id, enabled, instrument_type,
+              pv1_var, pv2_var, pv3_var, pv4_var)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
            ON DUPLICATE KEY UPDATE
              description=%s,
              hart_device_index=%s, hart_device_address=%s, slave_id=%s,
-             enabled=%s, updated_at=NOW()""",
+             enabled=%s,
+             pv1_var=%s, pv2_var=%s, pv3_var=%s, pv4_var=%s, updated_at=NOW()""",
         (
             int(d["channel_idx"]),
             d["v_name"],
@@ -3938,12 +4466,14 @@ def save_hart_channel_config():
             hart_addr,
             bool(d.get("enabled", True)),
             d.get("instrument_type", "NONE"),
-            # ON DUPLICATE KEY: solo actualiza descripcion, device, enabled (NO instrument_type)
+            pvv[0], pvv[1], pvv[2], pvv[3],
+            # ON DUPLICATE KEY: solo actualiza descripcion, device, enabled, pvN_var (NO instrument_type)
             d["description"],
             dev_index,
             hart_addr,
             hart_addr,
             bool(d.get("enabled", True)),
+            pvv[0], pvv[1], pvv[2], pvv[3],
         ),
         fetch=False,
     )
@@ -3951,8 +4481,10 @@ def save_hart_channel_config():
         f"[HART] Canal {d['channel_idx']} guardado: "
         f"Device{dev_index} modbus_addr={modbus_addr} HART_bus={hart_addr}"
     )
+    _invalidate_hart_channels_cache()
     return jsonify({
         "ok": True,
+        "released":            [c["where"] + f" ({c['var']})" for c in released if c.get("releasable")],
         "daq_disabled":        _hart_disable_conflicting_daq(d["channel_idx"]),
         "channel_idx":         d["channel_idx"],
         "hart_device_index":   dev_index,
@@ -4516,6 +5048,8 @@ def modbus_rtu_save_variables(cmd_id):
     except Exception as e:
         logger.error(f"[ModbusRTU-Vars] Error guardando variables: {e}")
         return jsonify({"error": str(e)}), 500
+    finally:
+        _invalidate_hart_channels_cache()
 
 
 # ─── Variables de proceso para selector Modbus RTU ───────────────────────────
@@ -4531,6 +5065,7 @@ _PROCESS_VARS_FULL = [
     ("r_Transmisor_Gas",     "Flujo Gas Vortex (FI-03)",            "FI-03",   "r_Local_2_I_Ch2Data",  []),
     ("r_WC",                 "Water Cut % (WC)",                    "WC",      "r_Local_4_I_Ch7Data",  []),
     ("r_nivel_aux",          "Nivel Auxiliar (NIV-AUX)",            "NIV-AUX", None,                   []),
+    ("dp_nivel_aux",         "DP Nivel Auxiliar (inH2O)",           "NIV-AUX", None,                   ["NIVEL_AUXILIAR"]),
     ("r_P_Oil",              "Presion Aceite (PI-02)",              "PI-02",   "r_Local_4_I_Ch1Data",  []),
     ("r_Q_DIL_MEDIDO",       "Flujo Diluente Coriolis",             None,      None,                   []),
     ("Coriolis_Density",     "Densidad Coriolis (gr/cm3)",          None,      None,                   []),
@@ -4760,6 +5295,10 @@ def modbus_rtu_poll_command(cmd_id):
 
     result = _read_modbus_command_persistent(port, baudrate, cmd, parity=parity, stopbits=stopbits)
 
+    if not result["connected"]:
+        result["values"] = [0.0] * max(1, int(cmd.get("num_variables", 1)))
+        _reset_modbus_command_vars(cmd_id)
+
     # Actualizar caché
     with _MODBUS_CMD_LOCK:
         _MODBUS_CMD_VALUES[cmd_id] = {
@@ -4778,6 +5317,53 @@ from modbus_pool import (
     get_or_create_modbus_client as _get_or_create_modbus_client,
     invalidate_modbus_client as _invalidate_modbus_client
 )
+
+
+def _reset_modbus_command_vars(cmd_id, only_var_indices=None):
+    """Pone en 0.0 en BD (current_val) y en memoria V las variables de un comando
+    Modbus RTU cuando entra en error. Respeta overrides manuales y variables HART."""
+    if not cmd_id:
+        return
+    try:
+        vars_rows = db_exec(
+            "SELECT id, var_index, var_name, is_process_var FROM modbus_rtu_variables WHERE command_id=%s ORDER BY var_index",
+            (cmd_id,)
+        ) or []
+        _MODBUS_CMD_VARS_CACHE[cmd_id] = [
+            vr.get("var_name") for vr in vars_rows if vr.get("var_name")
+        ]
+        overrides = getattr(V, "instrument_overrides", {})
+        for vr in vars_rows:
+            if only_var_indices is not None and vr["var_index"] not in only_var_indices:
+                continue
+            v_name = vr.get("var_name")
+            if v_name and v_name in overrides:
+                continue
+            db_exec(
+                "UPDATE modbus_rtu_variables SET current_val=0.0, updated_at=NOW() WHERE id=%s",
+                (vr["id"],), fetch=False
+            )
+            if v_name in _CORIOLIS_CACHE:
+                _CORIOLIS_CACHE[v_name] = 0.0
+            if v_name:
+                if hasattr(V, "release_auto_source"):
+                    V.release_auto_source(v_name, "modbus")
+                if not (hasattr(V, "hart_owns") and V.hart_owns(v_name)):
+                    if bool(vr.get("is_process_var", 0)) or hasattr(V, v_name):
+                        setattr(V, v_name, 0.0)
+                    if (v_name == "Coriolis_Vol_flow_Rate"
+                            and "r_Q_DIL_MEDIDO" not in overrides
+                            and not (hasattr(V, "hart_owns") and V.hart_owns("r_Q_DIL_MEDIDO"))):
+                        setattr(V, "r_Q_DIL_MEDIDO", 0.0)
+                    if (v_name == "dp_nivel_aux"
+                            and "r_nivel_aux" not in overrides
+                            and not (hasattr(V, "hart_owns") and V.hart_owns("dp_nivel_aux"))
+                            and not (hasattr(V, "hart_owns") and V.hart_owns("r_nivel_aux"))):
+                        setattr(V, "r_nivel_aux", 0.0)
+                        if "r_DP_Simeflum" not in overrides and hasattr(V, "r_DP_Simeflum"):
+                            setattr(V, "r_DP_Simeflum", 0.0)
+    except Exception as e_rst:
+        logger.debug(f"[ModbusRTU] Error reseteando variables cmd={cmd_id}: {e_rst}")
 
 
 def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1):
@@ -4918,19 +5504,29 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
                     "SELECT id, var_index, var_name, is_process_var FROM modbus_rtu_variables WHERE command_id=%s ORDER BY var_index",
                     (cmd_id,)
                 ) or []
+                _MODBUS_CMD_VARS_CACHE[cmd_id] = [
+                    vr.get("var_name") for vr in vars_rows if vr.get("var_name")
+                ]
                 overrides = getattr(V, "instrument_overrides", {})
+                failed_var_indices = set()
                 for vr in vars_rows:
                     v_name     = vr.get("var_name")
                     is_pv      = bool(vr.get("is_process_var", 0))
                     vi         = vr["var_index"]
                     val        = parsed_values[vi] if vi < len(parsed_values) else None
                     if val is None:
+                        failed_var_indices.add(vi)
                         continue
                     # Persistir en BD siempre
                     db_exec(
                         "UPDATE modbus_rtu_variables SET current_val=%s, updated_at=NOW() WHERE id=%s",
                         (val, vr["id"]), fetch=False
                     )
+                    if v_name in _CORIOLIS_CACHE:
+                        try:
+                            _CORIOLIS_CACHE[v_name] = float(val)
+                        except (TypeError, ValueError):
+                            pass
                     # Inyectar en el objeto V si es variable de proceso
                     if is_pv and v_name:
                         try:
@@ -4949,6 +5545,8 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
                             logger.debug(f"[ModbusRTU] Inyectado V.{v_name}={val} desde Modbus")
                         except Exception as e_inj:
                             logger.warning(f"[ModbusRTU] No se pudo inyectar V.{v_name}: {e_inj}")
+                if failed_var_indices:
+                    _reset_modbus_command_vars(cmd_id, only_var_indices=failed_var_indices)
             except Exception as e_db:
                 logger.debug(f"[ModbusRTU] Error persistiendo a BD: {e_db}")
 
@@ -5075,10 +5673,12 @@ def _modbus_rtu_background_poller():
                             }
                     else:
                         last_error = res.get("error", "")
+                        is_port_down = "No se pudo abrir puerto" in (last_error or "")
+                        should_reset = False
                         with _MODBUS_CMD_LOCK:
                             prev = _MODBUS_CMD_VALUES.get(cmd_id, {})
                             fails = int(prev.get("fail_count", 0)) + 1
-                            if prev.get("connected") and fails < 3:
+                            if prev.get("connected") and fails < 3 and not is_port_down:
                                 # Conservar último valor y estado conectado ante un fallo aislado
                                 any_dev_connected = True
                                 _MODBUS_CMD_VALUES[cmd_id] = {
@@ -5086,14 +5686,18 @@ def _modbus_rtu_background_poller():
                                     "fail_count": fails,
                                 }
                             else:
+                                zero_vals = [0.0] * max(1, int(cmd.get("num_variables", 1)))
                                 _MODBUS_CMD_VALUES[cmd_id] = {
                                     "connected":  False,
                                     "error":      res["error"],
-                                    "values":     prev.get("values") or res["values"],
+                                    "values":     zero_vals,
                                     "latency_ms": res.get("latency_ms"),
                                     "ts":         res["ts"],
                                     "fail_count": fails,
                                 }
+                                should_reset = True
+                        if should_reset:
+                            _reset_modbus_command_vars(cmd_id)
 
                 # Si los comandos apuntan a otro node_address (ej. Slave 6) que no respondió,
                 # pero el puerto COM del dispositivo está abierto, mantener el dispositivo conectado
@@ -5263,18 +5867,24 @@ def canvas_list_modbus_variables():
     try:
         _ensure_modbus_cmd_tables()
         rows = db_exec(
-            """SELECT v.id, v.var_name, v.var_label, v.current_val
+            """SELECT v.id, v.command_id, v.var_name, v.var_label, v.current_val
                FROM modbus_rtu_variables v
                WHERE v.var_name IS NOT NULL AND v.var_name != ''
                ORDER BY v.var_name"""
         ) or []
+        with _MODBUS_CMD_LOCK:
+            cmd_snapshot = {cid: dict(st) for cid, st in _MODBUS_CMD_VALUES.items()}
         for r in rows:
+            st = cmd_snapshot.get(r.get("command_id"))
+            in_err = bool(st and not st.get("connected") and st.get("error"))
+            cur_val = 0.0 if in_err else (float(r["current_val"]) if r.get("current_val") is not None else None)
             result.append({
                 "source":      "modbus",
                 "id":          r.get("id"),
                 "var_name":    r.get("var_name", ""),
                 "var_label":   r.get("var_label", ""),
-                "current_val": float(r["current_val"]) if r.get("current_val") is not None else None,
+                "current_val": cur_val,
+                "error":       in_err,
             })
     except Exception as e:
         logger.warning(f"[CanvasLayout] Error listando variables Modbus: {e}")
@@ -5295,6 +5905,7 @@ def canvas_list_modbus_variables():
                 "var_name":    var_name,
                 "var_label":   desc,
                 "current_val": current_val,
+                "error":       bool(ch.get("open_wire")),
             })
     except Exception as e:
         logger.warning(f"[CanvasLayout] Error listando variables DAQ: {e}")
@@ -5315,9 +5926,10 @@ def canvas_list_modbus_variables():
                     continue
                 v_name  = cfg.get("v_name") or f"HART_CH{idx}"
                 desc    = cfg.get("description") or v_name
-                
+                in_err  = not bool(res.get("connected"))
+
                 # Exponer la corriente de lazo (mA)
-                pv_curr = res.get("pv_current")
+                pv_curr = 0.0 if in_err else res.get("pv_current")
                 if pv_curr is not None:
                     result.append({
                         "source":      "hart",
@@ -5325,12 +5937,13 @@ def canvas_list_modbus_variables():
                         "var_name":    f"{v_name}_mA",
                         "var_label":   f"{desc} (Corriente)",
                         "current_val": float(pv_curr),
+                        "error":       in_err,
                     })
 
                 # Exponer PV1, PV2, PV3, PV4
                 for i in range(1, 5):
                     pv_obj = res.get(f"pv{i}") or {}
-                    val = pv_obj.get("value")
+                    val = 0.0 if in_err else pv_obj.get("value")
                     if val is not None:
                         unit = pv_obj.get("unit") or ""
                         unit_str = f" [{unit}]" if unit and unit != "-" else ""
@@ -5340,6 +5953,7 @@ def canvas_list_modbus_variables():
                             "var_name":    f"{v_name}_PV{i}",
                             "var_label":   f"{desc} (PV{i}){unit_str}",
                             "current_val": float(val),
+                            "error":       in_err,
                         })
     except Exception as e:
         logger.warning(f"[CanvasLayout] Error listando variables HART: {e}")
@@ -5427,8 +6041,9 @@ def canvas_layout_save():
 def main():
     import sys
     # Forzar stdout a UTF-8 para evitar UnicodeEncodeError en Windows (cp1252)
-    if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
-        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    if sys.stdout is not None and getattr(sys.stdout, 'encoding', None) and sys.stdout.encoding.lower() != 'utf-8':
+        if hasattr(sys.stdout, 'reconfigure'):
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
     print("\n" + "=" * 60)
     print("  MFM ORINOCO -- SoftPLC + Flask 'Todo en Uno'")
@@ -5460,6 +6075,9 @@ def main():
     # -- Restaurar parametros de lazos PID (configuracion_actual) desde BD --
     _load_configuracion_actual_from_db()
 
+    # -- Restaurar propiedades fisicas y umbrales de Reynolds desde BD --
+    _load_propiedades_from_db()
+
     # -- Restaurar overrides manuales de instrumentos desde BD --
     try:
         rows = db_exec("SELECT instrumento, modo_manual, valor_manual FROM tabla_configuracion_alarma")
@@ -5472,6 +6090,7 @@ def main():
 
     # -- Sincronizar fallas de presion con limites de PI-01 y PI-02 --
     _sync_falla_presion()
+    _sync_nivel_aux_raw_range()
 
     # -- Restaurar configuracion de prueba de pozo desde BD --
     _init_and_load_prueba_config()

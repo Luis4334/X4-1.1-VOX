@@ -146,6 +146,7 @@ const App = {
         <proceso-page v-if="page==='proceso'"
           :proc="proc" :pid_p="pid_p" :pid_n="pid_n"
           :alarmas="alarmas" :lazos="lazos"
+          :comm-errors="commErrors"
           :instrument-selection="instrumentSelection"
           @open-pid="openPid"/>
 
@@ -206,6 +207,10 @@ const App = {
 
         <div v-if="page==='hart_config'" class="flex-1 overflow-y-auto overflow-x-hidden">
           <hart-config-page />
+        </div>
+
+        <div v-if="page==='config_reporte'" class="flex-1 overflow-y-auto overflow-x-hidden">
+          <config-reporte-page @toast="showToast" />
         </div>
 
         <div v-if="page==='modbus_rtu_config'" class="flex-1 overflow-y-auto overflow-x-hidden">
@@ -327,6 +332,7 @@ const App = {
           { key: 'daq_config', label: 'Config AI/AO/DI/DO' },
           { key: 'hart_config', label: 'Config HART' },
           { key: 'modbus_rtu_config', label: 'Configuración Modbus' },
+          { key: 'config_reporte', label: 'Config de Reporte' },
         ]
       },
     ];
@@ -334,7 +340,7 @@ const App = {
     const proc = reactive({
       r_LIT_001: 0, r_WC: 0, PDI_01: 0, r_Q_gas_STD: 0, r_P_Gas: 0, r_T_Gas: 0,
       r_P_Oil: 0, r_PDT_02: 0, r_T_oil_F: 0, r_T_Oil_C: 0, r_Q_gas: 0,
-      r_GVoidF: 0, r_v_oil_medida: 0, r_nivel_aux: 0,
+      r_GVoidF: 0, r_v_oil_medida: 0, r_nivel_aux: 0, dp_nivel_aux: 0, r_DP_gas: 0, r_Transmisor_Gas: 0,
       PCV_01_cv: 0, LCV_01_cv: 0, timestamp: '--',
       Est_Q_Liq: 0, Est_Q_Crudo: 0, Est_Q_Neto: 0, Est_Q_Dil: 0, Est_Q_Agua: 0, Est_Q_Gas: 0,
       Q_Liq: 0, Q_Crudo: 0, Q_Neto: 0, Q_Dil: 0, Q_Agua: 0, Q_Gas: 0,
@@ -356,6 +362,7 @@ const App = {
     const pid_p = reactive({ instrumento: 'PIC-01', modo: 'Manual', PV: 0, CV: 0, SP: 0, CV_manual: 0, Kp: 1.2, Ki: 0.08, Kd: 0.05 });
     const pid_n = reactive({ instrumento: 'LIC-01', modo: 'Manual', PV: 0, CV: 0, SP: 0, CV_manual: 0, Kp: 1.0, Ki: 0.10, Kd: 0.02 });
     const modalPid = reactive({ show: false, pid: 'PIC-01' });
+    const commErrors = reactive({});
 
     let clockTimer;
     const tickClock = () => { clock.value = new Date().toLocaleTimeString('es-VE'); };
@@ -409,6 +416,9 @@ const App = {
         Object.assign(pid_n, d.pid_nivel);
         lazos.value = d.lazos_habilitados;
         db_ok.value  = d.db_ok ?? false;
+        const incomingErrs = d.comm_errors || {};
+        Object.keys(commErrors).forEach(k => { if (!(k in incomingErrs)) delete commErrors[k]; });
+        Object.assign(commErrors, incomingErrs);
         if (d.instrument_selection) {
           Object.assign(instrumentSelection, d.instrument_selection);
         }
@@ -422,7 +432,7 @@ const App = {
     onUnmounted(() => { clearInterval(clockTimer); if (socket) socket.disconnect(); });
 
     return {
-      page, connected, db_ok, lazos, toasts, alarmas, clock, proc, pid_p, pid_n, modalPid,
+      page, connected, db_ok, lazos, toasts, alarmas, clock, proc, pid_p, pid_n, modalPid, commErrors,
       sidebarOpen, navItems, openPid, savePid, toggleLazos, loadAlarmas, showToast,
       expandedMenus, handleNavClick, instrumentSelection, isLightMode, toggleTheme
     };
@@ -434,7 +444,7 @@ const App = {
 // ═══════════════════════════════════════════════════════════════
 const ProcesoPage = {
   name: 'ProcesoPage',
-  props: ['proc', 'pid_p', 'pid_n', 'alarmas', 'lazos', 'instrumentSelection'],
+  props: ['proc', 'pid_p', 'pid_n', 'alarmas', 'lazos', 'instrumentSelection', 'commErrors'],
   emits: ['open-pid'],
   template: `
   <div class="flex flex-col h-full overflow-hidden">
@@ -462,23 +472,21 @@ const ProcesoPage = {
         y recarga la página.
       </div>
 
-      <!-- ══ OVERLAY NIVEL SEPARADOR ══ -->
+      <!-- ══ OVERLAY NIVEL SEPARADOR (LIT-01 + Corte de Agua WC animado) ══ -->
       <div class="tank-overlay">
-        <svg width="100%" height="100%" viewBox="0 0 100 100"
-             preserveAspectRatio="none" style="position:absolute;inset:0;">
-          <rect x="0" y="0" width="100" height="100"
-                fill="rgba(10,18,30,0.45)" rx="8"/>
-          <rect x="0" :y="100 - levelPct" width="100" :height="levelPct"
-                fill="rgba(140,90,20,0.75)"/>
-          <rect x="0" :y="100 - Math.min(levelPct, 15)" width="100"
-                :height="Math.min(levelPct, 15)"
-                fill="rgba(20,60,100,0.7)"/>
-          <line x1="0" :y1="100-levelPct" x2="100" :y2="100-levelPct"
-                stroke="rgba(80,200,255,0.6)" stroke-width="1.5"
-                v-if="levelPct > 2 && levelPct < 98"/>
-          <rect x="0" y="0" width="12" height="100"
-                fill="rgba(255,255,255,0.04)"/>
-        </svg>
+        <div class="tank-liquid"
+             :style="{ height: levelPct + '%' }">
+          <div class="tank-level-wave"
+               :class="{ 'is-water-top': wcPct >= 99 }"
+               v-if="levelPct > 2 && levelPct < 98"></div>
+          <div class="tank-oil"></div>
+          <div class="tank-water"
+               :style="{ height: wcPct + '%' }">
+            <div class="tank-water-wave" v-if="wcPct > 1 && wcPct < 99 && levelPct > 4"></div>
+            <span class="tank-wc-label" v-if="waterLevelPct >= 14">WC {{ fmt(wcPct, 0) }}%</span>
+          </div>
+        </div>
+        <div class="tank-gloss"></div>
         <div class="tank-scale">
           <span>100</span>
           <span>50</span>
@@ -487,81 +495,81 @@ const ProcesoPage = {
       </div>
 
       <!-- TAG LIT-01 (junto al tanque) -->
-      <div class="pid-tag li-tag" :class="alarmCls(instrumentSelection?.b_PID_POSIC_SW ? 'r_nivel_aux' : 'r_LIT_001')">
-        <div class="pt-name">{{ instrumentSelection?.b_PID_POSIC_SW ? 'LIT-01-Aux' : 'LIT-01' }}</div>
-        <div class="pt-val">{{ fmt(instrumentSelection?.b_PID_POSIC_SW ? proc.r_nivel_aux : proc.r_LIT_001, 1) }}<span class="pt-unit"> %</span></div>
+      <div class="pid-tag li-tag" :class="tagCls(instrumentSelection?.b_PID_POSIC_SW ? 'r_nivel_aux' : 'r_LIT_001')">
+        <div class="pt-name">{{ instrumentSelection?.b_PID_POSIC_SW ? 'LIT-01-Aux' : 'LIT-01' }}<span v-if="isErr(instrumentSelection?.b_PID_POSIC_SW ? 'r_nivel_aux' : 'r_LIT_001')" class="pt-err-badge">ERR</span></div>
+        <div class="pt-val">{{ valFmt(instrumentSelection?.b_PID_POSIC_SW ? 'r_nivel_aux' : 'r_LIT_001', 1) }}<span class="pt-unit"> %</span></div>
         <div class="li-bar-wrap">
           <div class="li-bar-fill" :style="{width: Math.min(100,Math.max(0,(instrumentSelection?.b_PID_POSIC_SW ? proc.r_nivel_aux : proc.r_LIT_001)||0))+'%'}"></div>
         </div>
       </div>
       <!-- ════ FILA SUPERIOR: FIT-03 | PIT-01 | TIT-02 ════ -->
       <div class="pid-tag-group top-row">
-        <div class="pid-tag" :class="alarmCls('r_Q_gas_STD')">
-          <div class="pt-name">FIT-03</div>
-          <div class="pt-val">{{ fmt(proc.r_Q_gas_STD,2) }}<span class="pt-unit"> MSCFD</span></div>
+        <div class="pid-tag" :class="tagCls('r_Q_gas_STD')">
+          <div class="pt-name">FIT-03<span v-if="isErr('r_Q_gas_STD')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_Q_gas_STD', 2) }}<span class="pt-unit"> MSCFD</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_P_Gas')">
-          <div class="pt-name">PIT-01</div>
-          <div class="pt-val">{{ fmt(proc.r_P_Gas,2) }}<span class="pt-unit"> PSIG</span></div>
+        <div class="pid-tag" :class="tagCls('r_P_Gas')">
+          <div class="pt-name">PIT-01<span v-if="isErr('r_P_Gas')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_P_Gas', 2) }}<span class="pt-unit"> PSIG</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_T_Gas')">
-          <div class="pt-name">TIT-02</div>
+        <div class="pid-tag" :class="tagCls('r_T_Gas', 'r_T_oil_F')">
+          <div class="pt-name">TIT-02<span v-if="isErr('r_T_Gas')" class="pt-err-badge">ERR</span></div>
           <div class="pt-val">
             <span v-if="alarmCls('r_T_Gas')" class="pt-alarm-icon">🔴</span>
-            {{ fmt(proc.r_T_Gas,1) }}<span class="pt-unit"> °C</span>
+            {{ valFmt('r_T_Gas', 1) }}<span class="pt-unit"> °C</span>
           </div>
-          <div class="pt-val pt-secondary">{{ fmt(proc.r_T_oil_F,2) }}<span class="pt-unit"> °F</span></div>
+          <div class="pt-val pt-secondary">{{ valFmt('r_T_oil_F', 2) }}<span class="pt-unit"> °F</span><span v-if="isErr('r_T_oil_F')" class="pt-err-badge">ERR</span></div>
         </div>
       </div>
 
       <!-- ════ FILA INFERIOR: LAMINAR A | WEDGE | TIT-01 | WC | VIT-01 | A % GAS-01 ════ -->
       <div class="pid-tag-group bot-row">
-        <div class="pid-tag" :class="alarmCls('PDI_01')">
-          <div class="pt-name">Laminar A</div>
-          <div class="pt-val">{{ fmt(proc.PDI_01,2) }}<span class="pt-unit"> inH2O</span></div>
+        <div class="pid-tag" :class="tagCls('PDI_01')">
+          <div class="pt-name">Laminar A<span v-if="isErr('PDI_01')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('PDI_01', 2) }}<span class="pt-unit"> inH2O</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_PDT_02')">
-          <div class="pt-name">Wedge</div>
-          <div class="pt-val">{{ fmt(proc.r_PDT_02,2) }}<span class="pt-unit"> inH2O</span></div>
-          <div class="pt-val pt-secondary">{{ fmt(proc.r_P_Oil,2) }}<span class="pt-unit"> PSIG</span></div>
+        <div class="pid-tag" :class="tagCls('r_PDT_02', 'r_P_Oil')">
+          <div class="pt-name">Wedge<span v-if="isErr('r_PDT_02')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_PDT_02', 2) }}<span class="pt-unit"> inH2O</span></div>
+          <div class="pt-val pt-secondary">{{ valFmt('r_P_Oil', 2) }}<span class="pt-unit"> PSIG</span><span v-if="isErr('r_P_Oil')" class="pt-err-badge">ERR</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_T_Oil_C')">
-          <div class="pt-name">TIT-01</div>
-          <div class="pt-val">{{ fmt(proc.r_T_Oil_C,2) }}<span class="pt-unit"> °C</span></div>
+        <div class="pid-tag" :class="tagCls('r_T_Oil_C')">
+          <div class="pt-name">TIT-01<span v-if="isErr('r_T_Oil_C')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_T_Oil_C', 2) }}<span class="pt-unit"> °C</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_WC')">
-          <div class="pt-name">WC</div>
-          <div class="pt-val">{{ fmt(proc.r_WC,1) }}<span class="pt-unit"> %</span></div>
+        <div class="pid-tag" :class="tagCls('r_WC')">
+          <div class="pt-name">WC<span v-if="isErr('r_WC')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_WC', 1) }}<span class="pt-unit"> %</span></div>
           <div class="li-bar-wrap">
             <div class="li-bar-fill" :style="{width: Math.min(100,Math.max(0,proc.r_WC||0))+'%'}"></div>
           </div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_v_oil_medida')">
-          <div class="pt-name">VIT-01</div>
-          <div class="pt-val">{{ fmt(proc.r_v_oil_medida,1) }}<span class="pt-unit"> CP</span></div>
+        <div class="pid-tag" :class="tagCls('r_v_oil_medida')">
+          <div class="pt-name">VIT-01<span v-if="isErr('r_v_oil_medida')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('r_v_oil_medida', 1) }}<span class="pt-unit"> CP</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('r_GVoidF')">
-          <div class="pt-name">A %GAS-01</div>
+        <div class="pid-tag" :class="tagCls('r_GVoidF')">
+          <div class="pt-name">A %GAS-01<span v-if="isErr('r_GVoidF')" class="pt-err-badge">ERR</span></div>
           <div class="pt-val">
             <span v-if="alarmCls('r_GVoidF')" class="pt-alarm-icon">🔥</span>
-            {{ fmt(proc.r_GVoidF,1) }}<span class="pt-unit"> %</span>
+            {{ valFmt('r_GVoidF', 1) }}<span class="pt-unit"> %</span>
           </div>
         </div>
       </div>
 
       <!-- ════ FILA CORIOLIS ════ -->
       <div class="pid-tag-group" style="left: 35%; top: 75%;">
-        <div class="pid-tag" :class="alarmCls('Coriolis_Density')">
-          <div class="pt-name">Densidad</div>
-          <div class="pt-val">{{ fmt(proc.Coriolis_Density, 3) }}<span class="pt-unit"> gr/cm³</span></div>
+        <div class="pid-tag" :class="tagCls('Coriolis_Density')">
+          <div class="pt-name">Densidad<span v-if="isErr('Coriolis_Density')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('Coriolis_Density', 3) }}<span class="pt-unit"> gr/cm³</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('Coriolis_Temp')">
-          <div class="pt-name">Temperatura</div>
-          <div class="pt-val">{{ fmt(proc.Coriolis_Temp, 2) }}<span class="pt-unit"> °F</span></div>
+        <div class="pid-tag" :class="tagCls('Coriolis_Temp')">
+          <div class="pt-name">Temperatura<span v-if="isErr('Coriolis_Temp')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ valFmt('Coriolis_Temp', 2) }}<span class="pt-unit"> °F</span></div>
         </div>
-        <div class="pid-tag" :class="alarmCls('Coriolis_Vol_flow_Rate')">
-          <div class="pt-name">Caudal</div>
-          <div class="pt-val">{{ fmt(proc.r_caudal_dil_BM, 2) }}<span class="pt-unit"> BB/D</span></div>
+        <div class="pid-tag" :class="tagCls('Coriolis_Vol_flow_Rate', 'r_caudal_dil_BM')">
+          <div class="pt-name">Caudal<span v-if="isErr('Coriolis_Vol_flow_Rate') || isErr('r_caudal_dil_BM')" class="pt-err-badge">ERR</span></div>
+          <div class="pt-val">{{ (isErr('Coriolis_Vol_flow_Rate') || isErr('r_caudal_dil_BM')) ? '0.00' : fmt(proc.r_caudal_dil_BM, 2) }}<span class="pt-unit"> BB/D</span></div>
         </div>
       </div>
 
@@ -595,21 +603,22 @@ const ProcesoPage = {
            :style="{
              left:        card.pos_x + 'px',
              top:         card.pos_y + 'px',
-             borderColor: card._color.border,
-             boxShadow:   '0 4px 16px rgba(0,0,0,0.4), 0 0 8px ' + card._color.glow,
+             borderColor: card._error ? '#ef4444' : card._color.border,
+             boxShadow:   card._error ? '0 4px 16px rgba(239,68,68,0.45)' : ('0 4px 16px rgba(0,0,0,0.4), 0 0 8px ' + card._color.glow),
              zIndex:      50,
            }">
-        <div class="var-card-bar" :style="{ background: card._color.gradient }"></div>
+        <div class="var-card-bar" :style="{ background: card._error ? '#ef4444' : card._color.gradient }"></div>
         <div class="var-card-body">
-          <div class="text-[10px] font-bold uppercase tracking-widest truncate"
-               :style="{ color: card._color.text }">
-            {{ card.var_label || card.var_name }}
+          <div class="text-[10px] font-bold uppercase tracking-widest truncate flex items-center gap-1"
+               :style="{ color: card._error ? '#f87171' : card._color.text }">
+            <span class="truncate">{{ card.var_label || card.var_name }}</span>
+            <span v-if="card._error" class="px-1 rounded bg-red-600 text-white text-[8px]">ERR</span>
           </div>
           <div class="text-[9px] font-mono opacity-60 truncate" style="color:var(--text-secondary)">
             {{ card.var_name }}
           </div>
-          <div class="var-card-value font-mono" :style="{ color: card._color.text }">
-            {{ card._live_val !== null && card._live_val !== undefined ? Number(card._live_val).toFixed(4) : '—' }}
+          <div class="var-card-value font-mono" :style="{ color: card._error ? '#f87171' : card._color.text }">
+            {{ card._error ? '0.0000' : (card._live_val !== null && card._live_val !== undefined ? Number(card._live_val).toFixed(4) : '—') }}
           </div>
         </div>
       </div>
@@ -685,13 +694,18 @@ const ProcesoPage = {
         const layout = await layoutRes.json();
         const vars   = await varsRes.json();
         if (!Array.isArray(layout)) return;
-        // Crear mapa de valores vivos
+        // Crear mapa de valores vivos y estado de error
         const valMap = {};
-        (Array.isArray(vars) ? vars : []).forEach(v => { valMap[v.var_name] = v.current_val; });
+        const errMap = {};
+        (Array.isArray(vars) ? vars : []).forEach(v => {
+          valMap[v.var_name] = v.current_val;
+          errMap[v.var_name] = !!v.error;
+        });
         // Combinar layout con valores y paleta de colores
         canvasCards.value = layout.map(c => ({
           ...c,
-          _live_val: valMap[c.var_name] !== undefined ? valMap[c.var_name] : c.current_val,
+          _error:    !!errMap[c.var_name],
+          _live_val: errMap[c.var_name] ? 0.0 : (valMap[c.var_name] !== undefined ? valMap[c.var_name] : c.current_val),
           _color:    COLOR_MAP[c.color] || COLOR_MAP.blue,
         }));
       } catch (e) {
@@ -724,6 +738,7 @@ const ProcesoPage = {
         PDI_01: 'PDI-01',
         r_PDT_02: 'PDI-02',
         r_PDT_03: 'PDI-03',
+        r_DP_gas: 'PDI-04',
         r_Transmisor_Gas: 'PDI-04',
         r_P_Oil: 'PI-02',
         r_T_Gas: 'TI-02',
@@ -745,6 +760,11 @@ const ProcesoPage = {
       return parseFloat(isAux ? props.proc.r_nivel_aux : props.proc.r_LIT_001) || 0;
     });
     const levelPct = computed(() => Math.min(100, Math.max(0, activeLevel.value)));
+    const wcPct = computed(() => {
+      const v = parseFloat(props.proc?.r_WC);
+      return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0;
+    });
+    const waterLevelPct = computed(() => (levelPct.value * wcPct.value) / 100);
 
     const activeMethodLabel = computed(() => {
       if (props.proc.b_Laminar) return '🌀 LAMINAR';
@@ -764,7 +784,11 @@ const ProcesoPage = {
       return 'badge-gray';
     });
 
-    return { fmt, alarmCls, imgError, levelPct, activeMethodLabel, activeMethodBadgeClass, canvasCards };
+    const isErr = (key) => !!(props.commErrors && props.commErrors[key]);
+    const tagCls = (key, key2) => [alarmCls(key), (isErr(key) || (key2 && isErr(key2))) ? 'comm-error' : ''];
+    const valFmt = (key, d = 2) => isErr(key) ? (0).toFixed(d) : fmt(props.proc[key], d);
+
+    return { fmt, alarmCls, isErr, tagCls, valFmt, imgError, levelPct, wcPct, waterLevelPct, activeMethodLabel, activeMethodBadgeClass, canvasCards };
   }
 };
 
@@ -1175,8 +1199,8 @@ const RangosPage = {
             <td><input class="rt-input" type="number" v-model.number="row.SP_L"   step="0.1"/></td>
             <td><input class="rt-input" type="number" v-model.number="row.SP_LL"  step="0.1"/></td>
             <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.DB"     step="0.1"/></td>
-            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_H"  step="1"/></td>
-            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_L"  step="1"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_H" step="any" :title="row.instrumento === 'NIV-AUX' ? 'DP Máx 100% Nivel Aux (inH₂O)' : ''"/></td>
+            <td v-if="!hideExtraCols"><input class="rt-input" type="number" v-model.number="row.RAW_L" step="any" :title="row.instrumento === 'NIV-AUX' ? 'DP Mín 0% Nivel Aux (inH₂O)' : ''"/></td>
             <!-- Modo Auto/Manual -->
             <td class="td-modo">
               <button
@@ -1262,7 +1286,7 @@ const RangosPage = {
       'PDI-01':                 'PDI_01',
       'PDI-02':                 'r_PDT_02',
       'PDI-03':                 'PDI_03',
-      'PDI-04':                 'r_Transmisor_Gas',
+      'PDI-04':                 'r_DP_gas',
       'PI-01':                  'r_P_Gas',
       'PI-02':                  'r_P_Oil',
       'TI-01':                  'r_T_Oil_C',
@@ -1393,7 +1417,10 @@ const InicioPruebaPage = {
   <div class="p-6 flex flex-col gap-6 w-full max-w-5xl mx-auto animation-fade-in overflow-y-auto h-full">
     <div class="flex items-center justify-between">
       <h1 class="text-xl font-bold text-text-primary tracking-wide flex items-center gap-2">
-        <span class="text-accent-yellow">🚀</span> Inicio de Prueba
+        <span class="text-accent-yellow"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
+  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25ZM6.75 12h.008v.008H6.75V12Zm0 3h.008v.008H6.75V15Zm0 3h.008v.008H6.75V18Z" />
+</svg>
+</span> Inicio de Prueba
       </h1>
       <div v-if="proc.b_Prueba_en_Progreso" class="flex items-center gap-2 px-4 py-1.5 bg-red-500/20 border border-red-500/50 rounded-full animate-pulse shadow-[0_0_15px_rgba(239,68,68,0.3)]">
         <div class="w-2 h-2 rounded-full bg-red-500"></div>
@@ -2204,6 +2231,228 @@ const HistoricoAlarmasPage = {
       rowBg, rowTxt, badgeClass, cargar, exportarExcel, setPeriodo,
       ultimaActualizacion, nuevosPendientes, borrarHistorico
     };
+  }
+};
+
+
+// ═══════════════════════════════════════════════════════════════
+// CONFIG DE REPORTE
+// ═══════════════════════════════════════════════════════════════
+const ConfigReportePage = {
+  name: 'ConfigReportePage',
+  emits: ['toast'],
+  template: `
+  <div class="px-4 py-5 w-full max-w-6xl mx-auto flex flex-col gap-4">
+    <!-- Cabecera -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-lg font-bold text-text-primary">Config de Reporte</h2>
+        <p class="text-xs text-text-secondary">Elija qué datos incluirá el Excel descargado en <b>Prueba → Reportes</b>.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button @click="cargar" class="px-4 py-2 rounded-lg border border-border bg-bg-card text-text-primary text-xs font-semibold hover:brightness-125">↺ Restablecer</button>
+        <button @click="guardar" :disabled="guardando" class="px-5 py-2 rounded-lg bg-accent-steel text-white text-xs font-bold hover:brightness-110 disabled:opacity-50 shadow">💾 Guardar configuración</button>
+      </div>
+    </div>
+
+    <div v-if="cargando" class="p-10 text-center text-text-secondary text-sm bg-bg-card border border-border rounded-xl">Cargando...</div>
+
+    <div v-else class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- Panel principal -->
+      <div class="lg:col-span-2 bg-bg-card border border-border rounded-xl overflow-hidden flex flex-col">
+        <!-- Pestañas -->
+        <div class="flex border-b border-border bg-bg-surface">
+          <button v-for="t in tabs" :key="t.key" @click="tab = t.key; busca = ''"
+                  :class="['flex-1 px-3 py-3 text-xs font-bold uppercase tracking-wider transition-all border-b-2',
+                           tab === t.key ? 'text-accent-yellow border-accent-yellow bg-bg-card' : 'text-text-secondary border-transparent hover:text-text-primary']">
+            {{ t.label }} <span class="ml-1 px-1.5 py-0.5 rounded-full bg-bg-primary text-[10px]">{{ conteo(t.key) }}</span>
+          </button>
+        </div>
+
+        <!-- Barra de búsqueda y acciones -->
+        <div class="flex flex-col gap-2 p-3 border-b border-border">
+          <div class="flex flex-wrap items-center gap-2">
+            <input v-model="busca" type="text" :placeholder="'🔍 Buscar en ' + tabLabel + '...'"
+                   class="flex-1 min-w-[180px] bg-bg-primary border border-border rounded-md px-3 py-2 text-text-primary text-xs outline-none focus:border-accent-yellow" />
+            <button v-if="tab !== 'internas'" @click="marcarVisibles(true)" class="px-3 py-2 text-xs rounded-md border border-border bg-bg-primary text-text-primary hover:brightness-125">Marcar visibles</button>
+            <button @click="marcarVisibles(false)" class="px-3 py-2 text-xs rounded-md border border-border bg-bg-primary text-text-primary hover:brightness-125">Quitar visibles</button>
+            <label v-if="tab === 'internas'" class="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
+              <input type="checkbox" v-model="soloSel" class="accent-yellow-500" /> Solo seleccionadas
+            </label>
+          </div>
+          <div v-if="tab === 'internas'" class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button v-for="tf in tiposFiltro" :key="tf.key" @click="tipoFiltro = tf.key"
+                      :class="['px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-all',
+                               tipoFiltro === tf.key ? 'bg-accent-yellow text-bg-primary border-accent-yellow' : 'bg-bg-primary text-text-secondary border-border hover:text-text-primary']">
+                {{ tf.label }} ({{ conteoTipos[tf.key] }})
+              </button>
+            </div>
+            <span class="text-[11px] text-text-secondary">Mostrando {{ visibles.length }} de {{ items.length }}</span>
+          </div>
+          <div v-else class="flex justify-end">
+            <span class="text-[11px] text-text-secondary">Mostrando {{ visibles.length }} de {{ items.length }}</span>
+          </div>
+        </div>
+
+        <!-- Lista -->
+        <div class="overflow-y-auto" style="max-height: 55vh; min-height: 260px;">
+          <div v-for="it in visibles" :key="it.id" @click="toggle(it.id)"
+               :class="['flex items-center gap-3 px-4 py-2 border-b border-border cursor-pointer text-xs transition-colors',
+                        esSel(it.id) ? 'bg-bg-primary' : 'hover:bg-bg-surface']">
+            <input type="checkbox" :checked="esSel(it.id)" @click.stop="toggle(it.id)" class="accent-yellow-500 w-4 h-4 flex-shrink-0" />
+            <span :class="['font-mono font-bold flex-shrink-0 truncate', esSel(it.id) ? 'text-accent-yellow' : 'text-text-primary']" style="width: 12rem;">{{ it.titulo }}</span>
+            <span v-if="tab === 'internas'"
+                  :class="['px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold uppercase flex-shrink-0',
+                           it.tipo === 'real' ? 'bg-blue-900/50 text-blue-300 border border-blue-700/60' :
+                           it.tipo === 'int'  ? 'bg-emerald-900/50 text-emerald-300 border border-emerald-700/60' :
+                                                'bg-amber-900/50 text-amber-300 border border-amber-700/60']">
+              {{ it.tipo }}
+            </span>
+            <span v-else class="flex-1 truncate text-text-secondary">{{ it.detalle }}</span>
+            <span v-if="tab === 'internas'" class="flex-1"></span>
+            <span v-if="it.extra" class="font-mono text-[11px] text-accent-blue flex-shrink-0 text-right truncate" style="width: 7rem;">{{ it.extra }}</span>
+          </div>
+          <div v-if="!visibles.length" class="p-8 text-center text-text-secondary text-xs">Sin resultados</div>
+        </div>
+      </div>
+
+      <!-- Resumen -->
+      <div class="bg-bg-card border border-border rounded-xl p-4 flex flex-col gap-4 self-start">
+        <h3 class="text-xs font-bold text-text-primary uppercase tracking-wider">Resumen del reporte</h3>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-bg-primary rounded-lg py-2"><div class="text-lg font-bold text-accent-yellow">{{ instr.size }}</div><div class="text-[10px] text-text-secondary">Procesos</div></div>
+          <div class="bg-bg-primary rounded-lg py-2"><div class="text-lg font-bold text-accent-yellow">{{ vsel.size }}</div><div class="text-[10px] text-text-secondary">Internas</div></div>
+          <div class="bg-bg-primary rounded-lg py-2"><div class="text-lg font-bold text-accent-yellow">{{ meta.size }}</div><div class="text-[10px] text-text-secondary">Datos prueba</div></div>
+        </div>
+
+        <div v-if="vsel.size">
+          <div class="text-[10px] text-text-secondary uppercase font-bold mb-1">Variables internas elegidas</div>
+          <div class="flex flex-wrap gap-1.5 overflow-y-auto" style="max-height: 14rem;">
+            <span v-for="n in [...vsel]" :key="n" class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-primary border border-accent-yellow text-[11px] font-mono text-accent-yellow">
+              {{ n }}<button @click="quitarV(n)" class="text-text-secondary hover:text-white font-bold leading-none">×</button>
+            </span>
+          </div>
+          <p class="text-[10px] text-text-secondary mt-2">Se registran como columnas <span class="font-mono">V.nombre</span> desde que guarda; las pruebas anteriores no tienen esos datos.</p>
+        </div>
+
+        <label class="flex items-start gap-2 text-xs text-text-primary cursor-pointer pt-3 border-t border-border">
+          <input type="checkbox" v-model="hoja" class="accent-yellow-500 w-4 h-4 mt-0.5" />
+          <span>Incluir hoja <b>"Condiciones y Valores"</b><br><span class="text-[10px] text-text-secondary">Valores actuales, condiciones de línea y estándar</span></span>
+        </label>
+      </div>
+    </div>
+  </div>
+  `,
+  setup(props, { emit }) {
+    const cargando = ref(true);
+    const guardando = ref(false);
+    const tab = ref('proceso');
+    const busca = ref('');
+    const soloSel = ref(false);
+    const tipoFiltro = ref('all');
+    const hoja = ref(true);
+    const catalogo = reactive({ instrumentos: [], meta: [], variables_v: [] });
+    const instr = ref(new Set());
+    const meta = ref(new Set());
+    const vsel = ref(new Set());
+
+    const tabs = [
+      { key: 'proceso', label: 'Variables de Proceso' },
+      { key: 'internas', label: 'Variables Internas' },
+      { key: 'meta', label: 'Datos de la Prueba' },
+    ];
+    const tiposFiltro = [
+      { key: 'all', label: 'Todas' },
+      { key: 'real', label: 'Reales' },
+      { key: 'int', label: 'Enteros' },
+      { key: 'bool', label: 'Booleanas' },
+    ];
+    const tabLabel = computed(() => tabs.find(t => t.key === tab.value).label.toLowerCase());
+    const setDe = (k) => (k === 'proceso' ? instr : k === 'meta' ? meta : vsel);
+    const conteo = (k) => setDe(k).value.size;
+    const esSel = (id) => setDe(tab.value).value.has(id);
+
+    const conteoTipos = computed(() => {
+      const c = { all: catalogo.variables_v.length, real: 0, int: 0, bool: 0 };
+      for (const v of catalogo.variables_v) {
+        if (v.tipo === 'real') c.real++;
+        else if (v.tipo === 'int') c.int++;
+        else if (v.tipo === 'bool') c.bool++;
+      }
+      return c;
+    });
+
+    const items = computed(() => {
+      if (tab.value === 'proceso')
+        return catalogo.instrumentos.map(i => ({ id: i.tag, titulo: i.tag, detalle: i.descripcion, extra: i.unidad }));
+      if (tab.value === 'meta')
+        return catalogo.meta.map(m => ({ id: m, titulo: m, detalle: '', extra: '' }));
+      return catalogo.variables_v.map(v => ({ id: v.name, titulo: v.name, detalle: v.tipo, tipo: v.tipo, extra: String(v.valor) }));
+    });
+    const visibles = computed(() => {
+      const q = busca.value.trim().toLowerCase();
+      let l = items.value;
+      if (tab.value === 'internas' && tipoFiltro.value !== 'all') {
+        l = l.filter(i => i.tipo === tipoFiltro.value);
+      }
+      if (q) l = l.filter(i => (i.titulo + ' ' + i.detalle).toLowerCase().includes(q));
+      if (tab.value === 'internas' && soloSel.value) l = l.filter(i => vsel.value.has(i.id));
+      return l;
+    });
+
+    function toggle(id) {
+      const r = setDe(tab.value);
+      const s = new Set(r.value);
+      if (s.has(id)) s.delete(id); else s.add(id);
+      r.value = s;
+    }
+    function marcarVisibles(on) {
+      const r = setDe(tab.value);
+      const s = new Set(r.value);
+      visibles.value.forEach(i => { if (on) s.add(i.id); else s.delete(i.id); });
+      r.value = s;
+    }
+    function quitarV(n) {
+      const s = new Set(vsel.value); s.delete(n); vsel.value = s;
+    }
+
+    async function cargar() {
+      cargando.value = true;
+      try {
+        const j = await (await fetch('/api/reportes/config')).json();
+        catalogo.instrumentos = j.catalogo.instrumentos;
+        catalogo.meta = j.catalogo.meta;
+        catalogo.variables_v = j.catalogo.variables_v || [];
+        instr.value = new Set(j.config.instrumentos);
+        meta.value = new Set(j.config.meta);
+        vsel.value = new Set(j.config.variables_v || []);
+        hoja.value = !!j.config.hoja_condiciones;
+      } catch (e) {
+        emit('toast', 'No se pudo cargar la configuración', 'error');
+      } finally {
+        cargando.value = false;
+      }
+    }
+    async function guardar() {
+      if (instr.value.size === 0 && vsel.value.size === 0) { emit('toast', 'Seleccione al menos una variable', 'error'); return; }
+      guardando.value = true;
+      try {
+        const r = await fetch('/api/reportes/config', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ instrumentos: [...instr.value], meta: [...meta.value], variables_v: [...vsel.value], hoja_condiciones: hoja.value })
+        });
+        const j = await r.json();
+        emit('toast', r.ok ? 'Config de reporte guardada' : (j.error || 'Error al guardar'), r.ok ? 'success' : 'error');
+      } catch (e) {
+        emit('toast', 'Error de comunicación al guardar', 'error');
+      } finally {
+        guardando.value = false;
+      }
+    }
+    onMounted(cargar);
+    return { cargando, guardando, tab, tabs, tiposFiltro, tabLabel, busca, soloSel, tipoFiltro, hoja, instr, meta, vsel,
+             items, visibles, conteo, conteoTipos, esSel, toggle, marcarVisibles, quitarV, cargar, guardar };
   }
 };
 
@@ -4191,7 +4440,15 @@ const ModbusRtuConfigPage = {
                     <td class="px-2 py-1.5 text-center font-mono text-accent-yellow">{{ cmd.num_variables }}</td>
                     <td class="px-2 py-1.5 text-center"><span class="bg-bg-primary px-1.5 py-0.5 rounded text-[10px] font-mono">{{ swapShort(cmd.swap_code) }}</span></td>
                     <td class="px-2 py-1.5">
-                      <div v-if="getCmdVarVal(cmd, 0) !== null" class="flex flex-wrap gap-1">
+                      <div v-if="cmd.enabled && !cmdLive(cmd.id).connected && cmdLive(cmd.id).error" class="flex flex-col gap-1">
+                        <div class="flex flex-wrap gap-1">
+                          <span v-for="(_, vi) in (cmd.num_variables || 1)" :key="vi" class="bg-bg-primary border border-red-700/60 px-1.5 py-0.5 rounded text-[10px] font-mono text-red-400 font-bold">
+                            {{ varLabel(cmd, vi) }}: 0.0000
+                          </span>
+                        </div>
+                        <span class="text-red-400 text-[10px]" :title="cmdLive(cmd.id).error">⚠ {{ cmdLive(cmd.id).error }}</span>
+                      </div>
+                      <div v-else-if="getCmdVarVal(cmd, 0) !== null" class="flex flex-wrap gap-1">
                         <span v-for="(_, vi) in (cmd.num_variables || 1)" :key="vi" class="bg-bg-primary border border-border px-1.5 py-0.5 rounded text-[10px] font-mono text-accent-green">
                           {{ varLabel(cmd, vi) }}: {{ getCmdVarVal(cmd, vi) !== null ? Number(getCmdVarVal(cmd, vi)).toFixed(4) : '—' }}
                         </span>
@@ -4435,6 +4692,9 @@ const ModbusRtuConfigPage = {
     function getCmdVarVal(cmd, vi) {
       if (!cmd) return null;
       const live = cmdLive(cmd.id);
+      if (cmd.enabled && live && !live.connected && live.error) {
+        return 0.0;
+      }
       if (live && live.values && live.values[vi] !== undefined && live.values[vi] !== null) {
         return live.values[vi];
       }
@@ -4696,7 +4956,7 @@ const HartConfigPage = {
     <div class="flex items-center justify-between flex-wrap gap-3">
       <div>
         <h1 class="text-xl font-bold text-text-primary tracking-wide">⚡ Configuración Modbus HART</h1>
-        <p class="text-xs text-text-secondary mt-0.5">Tags fijos por slot. Edita la descripción y el HART Device asignado a cada instrumento.</p>
+        <p class="text-xs text-text-secondary mt-0.5">Tags fijos por slot. Edita la descripción, el HART Device y la variable destino de cada PV (instrumento de proceso o variable interna).</p>
       </div>
       <div class="flex gap-2 flex-wrap">
         <button @click="loadLive"
@@ -4737,6 +4997,9 @@ const HartConfigPage = {
             </div>
             <div class="text-xs text-text-secondary">
               Última lectura: {{ liveState.ts || '--' }}
+              <span v-if="liveState.connected" class="ml-2 text-accent-green font-mono">
+                · {{ liveState.read_ms }} ms · {{ liveState.block_mode ? 'Bloque' : 'Ind.' }} · FC{{ liveState.fc_used }}
+              </span>
               <span v-if="liveState.data_age_s > 1" class="ml-2" :class="liveState.stale ? 'text-yellow-400' : 'text-text-secondary'">
                 (hace {{ liveState.data_age_s }} s)
               </span>
@@ -4829,7 +5092,8 @@ const HartConfigPage = {
     <div class="bg-bg-card border border-border rounded-xl overflow-hidden">
       <div class="px-4 py-3 border-b border-border flex items-center justify-between">
         <span class="text-sm font-bold text-text-primary">📥 Instrumentos HART (Mapeo por Slot)</span>
-        <span class="text-xs text-text-secondary font-mono">Actualización: cada 5 s</span>
+        <span class="text-xs text-text-secondary font-mono">Edita ✏️ para asignar cada PV a una variable del sistema</span>
+        <datalist id="hart-var-list"><option v-for="v in allVars" :key="v.var_name" :value="v.var_name">{{ v.label }}</option></datalist>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-xs">
@@ -4840,16 +5104,16 @@ const HartConfigPage = {
               <th class="px-3 py-2 text-left text-text-secondary font-semibold">Descripción</th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-32">HART Device</th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-20">Estado</th>
-              <th class="px-3 py-2 text-right text-text-secondary font-semibold w-28">
+              <th class="px-3 py-2 text-right text-text-secondary font-semibold min-w-[11rem]">
                 PV1 <span class="text-text-secondary font-normal"></span>
               </th>
-              <th class="px-3 py-2 text-right text-text-secondary font-semibold w-28">
+              <th class="px-3 py-2 text-right text-text-secondary font-semibold min-w-[11rem]">
                 PV2 <span class="text-text-secondary font-normal"></span>
               </th>
-              <th class="px-3 py-2 text-right text-text-secondary font-semibold w-28">
+              <th class="px-3 py-2 text-right text-text-secondary font-semibold min-w-[11rem]">
                 PV3 <span class="text-text-secondary font-normal"></span>
               </th>
-              <th class="px-3 py-2 text-right text-text-secondary font-semibold w-28">
+              <th class="px-3 py-2 text-right text-text-secondary font-semibold min-w-[11rem]">
                 PV4 <span class="text-text-secondary font-normal"></span>
               </th>
               <th class="px-3 py-2 text-center text-text-secondary font-semibold w-16">Editar</th>
@@ -4911,23 +5175,27 @@ const HartConfigPage = {
 
               <!-- PV1 -->
               <td class="px-3 py-2 text-right font-mono">
-                <div class="text-text-primary">{{ fmtValue(ch.pv1) }}</div>
-                <div class="text-[9px] text-text-secondary">{{ ROLES[ch.instrument_type]?.pv1lbl || 'EU' }}</div>
+                <div class="whitespace-nowrap" :class="(ch.enabled && !ch.connected) ? 'text-red-400 font-bold' : 'text-text-primary'">{{ (ch.enabled && !ch.connected) ? '0.0000000000' : fmtValue(ch.pv1) }}</div>
+                <input v-if="editingCh === ch.channel_idx" v-model="editForms[ch.channel_idx].pv1_var" list="hart-var-list" placeholder="→ variable…" class="mt-1 w-28 bg-bg-primary border border-accent-yellow/60 text-text-primary text-[10px] rounded px-1 py-0.5 outline-none focus:border-accent-yellow font-mono text-right" />
+                <div v-else class="text-[9px] text-text-secondary" :class="ch.pv1_var ? 'text-accent-yellow font-bold' : ''">{{ ch.pv1_var ? '→ ' + ch.pv1_var : (ROLES[ch.instrument_type]?.pv1lbl || 'EU') }}</div>
               </td>
               <!-- PV2 -->
               <td class="px-3 py-2 text-right font-mono">
-                <div class="text-text-primary">{{ fmtValue(ch.pv2) }}</div>
-                <div class="text-[9px] text-text-secondary">{{ ROLES[ch.instrument_type]?.pv2lbl || 'EU' }}</div>
+                <div class="whitespace-nowrap" :class="(ch.enabled && !ch.connected) ? 'text-red-400 font-bold' : 'text-text-primary'">{{ (ch.enabled && !ch.connected) ? '0.0000000000' : fmtValue(ch.pv2) }}</div>
+                <input v-if="editingCh === ch.channel_idx" v-model="editForms[ch.channel_idx].pv2_var" list="hart-var-list" placeholder="→ variable…" class="mt-1 w-28 bg-bg-primary border border-accent-yellow/60 text-text-primary text-[10px] rounded px-1 py-0.5 outline-none focus:border-accent-yellow font-mono text-right" />
+                <div v-else class="text-[9px] text-text-secondary" :class="ch.pv2_var ? 'text-accent-yellow font-bold' : ''">{{ ch.pv2_var ? '→ ' + ch.pv2_var : (ROLES[ch.instrument_type]?.pv2lbl || 'EU') }}</div>
               </td>
               <!-- PV3 -->
               <td class="px-3 py-2 text-right font-mono">
-                <div class="text-text-primary">{{ fmtValue(ch.pv3) }}</div>
-                <div class="text-[9px] text-text-secondary">{{ ROLES[ch.instrument_type]?.pv3lbl || 'EU' }}</div>
+                <div class="whitespace-nowrap" :class="(ch.enabled && !ch.connected) ? 'text-red-400 font-bold' : 'text-text-primary'">{{ (ch.enabled && !ch.connected) ? '0.0000000000' : fmtValue(ch.pv3) }}</div>
+                <input v-if="editingCh === ch.channel_idx" v-model="editForms[ch.channel_idx].pv3_var" list="hart-var-list" placeholder="→ variable…" class="mt-1 w-28 bg-bg-primary border border-accent-yellow/60 text-text-primary text-[10px] rounded px-1 py-0.5 outline-none focus:border-accent-yellow font-mono text-right" />
+                <div v-else class="text-[9px] text-text-secondary" :class="ch.pv3_var ? 'text-accent-yellow font-bold' : ''">{{ ch.pv3_var ? '→ ' + ch.pv3_var : (ROLES[ch.instrument_type]?.pv3lbl || 'EU') }}</div>
               </td>
               <!-- PV4 -->
               <td class="px-3 py-2 text-right font-mono">
-                <div class="text-text-primary">{{ fmtValue(ch.pv4) }}</div>
-                <div class="text-[9px] text-text-secondary">{{ ROLES[ch.instrument_type]?.pv4lbl || 'EU' }}</div>
+                <div class="whitespace-nowrap" :class="(ch.enabled && !ch.connected) ? 'text-red-400 font-bold' : 'text-text-primary'">{{ (ch.enabled && !ch.connected) ? '0.0000000000' : fmtValue(ch.pv4) }}</div>
+                <input v-if="editingCh === ch.channel_idx" v-model="editForms[ch.channel_idx].pv4_var" list="hart-var-list" placeholder="→ variable…" class="mt-1 w-28 bg-bg-primary border border-accent-yellow/60 text-text-primary text-[10px] rounded px-1 py-0.5 outline-none focus:border-accent-yellow font-mono text-right" />
+                <div v-else class="text-[9px] text-text-secondary" :class="ch.pv4_var ? 'text-accent-yellow font-bold' : ''">{{ ch.pv4_var ? '→ ' + ch.pv4_var : (ROLES[ch.instrument_type]?.pv4lbl || 'EU') }}</div>
               </td>
 
               <!-- Editar -->
@@ -4974,7 +5242,7 @@ const HartConfigPage = {
   </div>`,
   setup() {
     const liveChannels = ref([]);
-    const liveState = ref({ connected: false, stale: false, last_error: '', ts: '', retry_in_s: 0, ip: '', port: '', mode: 'tcp', com_port: '', baudrate: 9600, data_age_s: 0 });
+    const liveState = ref({ connected: false, stale: false, last_error: '', ts: '', retry_in_s: 0, read_ms: 0, block_mode: true, fc_used: 4, ip: '', port: '', mode: 'tcp', com_port: '', baudrate: 9600, data_age_s: 0 });
     const connForm = reactive({
       mode: 'tcp', ip: '192.168.255.1', port: 502,
       com_port: 'COM3', baudrate: 9600, slave_id: 1, start_address: 618
@@ -4992,7 +5260,7 @@ const HartConfigPage = {
         pv1lbl: 'SCFH',
         pv2lbl: 'DP → r_PDT_01',
         pv3lbl: 'P [psia]',
-        pv4lbl: 'T [°F]',
+        pv4lbl: 'T [°C]',
         injects: 'r_PDT_01 ← PV2'
       },
       WEDGE_LIQ: {
@@ -5019,7 +5287,7 @@ const HartConfigPage = {
         pv1lbl: 'SCFH',
         pv2lbl: 'DP → r_PDT_03',
         pv3lbl: 'P [psia]',
-        pv4lbl: 'T [°F]',
+        pv4lbl: 'T [°C]',
         injects: 'r_PDT_03 ← PV2'
       },
       NIVEL: {
@@ -5028,7 +5296,7 @@ const HartConfigPage = {
         pv1lbl: '% → r_LIT_001',
         pv2lbl: 'DP [inH2O]',
         pv3lbl: 'P [psia]',
-        pv4lbl: 'T [°F]',
+        pv4lbl: 'T [°C]',
         injects: 'r_LIT_001 ← PV1'
       },
       CORTE_AGUA: {
@@ -5043,11 +5311,11 @@ const HartConfigPage = {
       NIVEL_AUXILIAR: {
         label: 'Nivel Auxiliar',
         badgeCls: 'bg-indigo-900/70 text-indigo-300 border border-indigo-700',
-        pv1lbl: '% → r_nivel_aux',
+        pv1lbl: 'inH2O → dp_nivel_aux',
         pv2lbl: 'EU',
         pv3lbl: 'EU',
         pv4lbl: 'EU',
-        injects: 'r_nivel_aux ← PV1'
+        injects: 'dp_nivel_aux ← PV1 → r_nivel_aux (%)'
       },
       NONE: {
         label: 'Sin asignar',
@@ -5105,16 +5373,27 @@ const HartConfigPage = {
       } catch (e) { }
     }
 
+    function applyLivePayload(d) {
+      if (!d) return;
+      liveChannels.value = d.channels || [];
+      liveState.value = {
+        connected: d.connected, stale: d.stale, last_error: d.last_error,
+        ts: d.ts, retry_in_s: d.retry_in_s,
+        read_ms: d.read_ms ?? 0, block_mode: d.block_mode ?? true, fc_used: d.fc_used ?? 4,
+        ip: d.ip, port: d.port, mode: d.mode, com_port: d.com_port, baudrate: d.baudrate, data_age_s: d.data_age_s
+      };
+    }
+
+    let _loadingLive = false;
     async function loadLive() {
+      if (_loadingLive) return;
+      _loadingLive = true;
       try {
         const d = await (await fetch('/api/hart/live')).json();
-        liveChannels.value = d.channels || [];
-        liveState.value = { 
-          connected: d.connected, stale: d.stale, last_error: d.last_error, 
-          ts: d.ts, retry_in_s: d.retry_in_s, ip: d.ip, port: d.port, 
-          mode: d.mode, com_port: d.com_port, baudrate: d.baudrate, data_age_s: d.data_age_s 
-        };
-      } catch (e) { }
+        applyLivePayload(d);
+      } catch (e) { } finally {
+        _loadingLive = false;
+      }
     }
 
     function startEdit(ch) {
@@ -5123,11 +5402,27 @@ const HartConfigPage = {
         description:         ch.desc || '',
         hart_device_index:   ch.hart_device_index,
         enabled:             ch.enabled,
+        pv1_var: ch.pv1_var || '', pv2_var: ch.pv2_var || '', pv3_var: ch.pv3_var || '', pv4_var: ch.pv4_var || '',
       };
     }
 
     async function saveCh(ch) {
       const f = editForms[ch.channel_idx];
+      // Avisar si alguna variable ya está en uso en otro lado
+      const wanted = [f.pv1_var, f.pv2_var, f.pv3_var, f.pv4_var].map(x => (x || '').trim()).filter(Boolean);
+      if (wanted.length && f.enabled) {
+        try {
+          const cr = await fetch('/api/hart/check_vars', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ channel_idx: ch.channel_idx, vars: wanted }),
+          });
+          const conflicts = (await cr.json()).conflicts || [];
+          if (conflicts.length) {
+            const lines = conflicts.map(c => `• ${c.var}  →  ya en uso en: ${c.where}` + (c.releasable ? '' : '  (NO se puede liberar: esa fuente seguirá escribiendo)'));
+            if (!confirm('⚠️ Estas variables ya están en uso en otro lado y se MODIFICARán (HART tomará el control):\n\n' + lines.join('\n') + '\n\n¿Continuar?')) return;
+          }
+        } catch (e) { }
+      }
       try {
         const r = await fetch('/api/hart/config/channels', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -5139,6 +5434,8 @@ const HartConfigPage = {
             hart_device_address: f.hart_device_index,   // alias
             enabled:             f.enabled,
             instrument_type:     ch.instrument_type,     // rol fijo: siempre el del slot
+            pv1_var: (f.pv1_var || '').trim(), pv2_var: (f.pv2_var || '').trim(),
+            pv3_var: (f.pv3_var || '').trim(), pv4_var: (f.pv4_var || '').trim(),
           }),
         });
         if (r.ok) {
@@ -5171,6 +5468,7 @@ const HartConfigPage = {
           instrument_type:   dbCh.instrument_type || 'NONE',
           hart_device_index: devIndex,
           enabled:           dbCh.enabled !== undefined ? !!dbCh.enabled : (i === 0),
+          pv1_var: dbCh.pv1_var || '', pv2_var: dbCh.pv2_var || '', pv3_var: dbCh.pv3_var || '', pv4_var: dbCh.pv4_var || '',
           connected:         liveCh.connected || false,
           error:             liveCh.error || null,
           pv1:               liveCh.pv1 || { value: 0.0, unit: '-' },
@@ -5183,17 +5481,36 @@ const HartConfigPage = {
 
     const isGatewayConnected = computed(() => liveChannels.value.some(ch => ch.connected || ch.error === 'Desc.'));
     const fmtValue = pv => pv && pv.value !== undefined && pv.value !== null
-      ? parseFloat(pv.value).toFixed(2) + ' ' + (pv.unit || '')
+      ? parseFloat(pv.value).toFixed(10) + ' ' + (pv.unit || '')
       : '—';
 
     let liveTimer;
-    onMounted(() => { loadConfig(); loadDbConfig(); loadLive(); liveTimer = setInterval(loadLive, 1500); });
-    onUnmounted(() => { clearInterval(liveTimer); });
+    const allVars = ref([]);
+    async function loadAllVars() {
+      try { allVars.value = await (await fetch('/api/modbus_rtu/process_vars?scope=all')).json(); } catch (e) { }
+    }
+    onMounted(() => {
+      loadConfig(); loadDbConfig(); loadLive(); loadAllVars();
+      if (window._appSocket) {
+        window._appSocket.on('hart_live', applyLivePayload);
+      }
+      liveTimer = setInterval(() => {
+        if (!window._appSocket || !window._appSocket.connected) {
+          loadLive();
+        }
+      }, 2000);
+    });
+    onUnmounted(() => {
+      clearInterval(liveTimer);
+      if (window._appSocket) {
+        window._appSocket.off('hart_live', applyLivePayload);
+      }
+    });
 
     return {
       liveChannels, liveState, connForm, dbConfig, editingCh, editForms, toast,
       loadLive, saveConnection, startEdit, saveCh, mergedHartChannels,
-      fmtValue, rebooting, rebootGateway, ROLES
+      fmtValue, rebooting, rebootGateway, ROLES, allVars
     };
   }
 };
@@ -5238,7 +5555,7 @@ const CalibracionPage = {
           </div>
           <div class="calib-row">
             <span class="calib-label">Factor de Calibración</span>
-            <span class="calib-readonly">{{ fmtC(data.r_k_mp, 4) }}</span>
+            <input class="calib-input" type="number" step="any" v-model.number="form.r_K_wedge_gas" />
           </div>
 
           <div class="calib-divider"></div>
@@ -5252,8 +5569,8 @@ const CalibracionPage = {
             <span class="calib-readonly">{{ fmtC(data.r_Beta_mp, 4) }}</span>
           </div>
           <div class="calib-row">
-            <span class="calib-label">Ao (m²)</span>
-            <span class="calib-readonly">{{ fmtC(data.r_Ao_cd, 6) }}</span>
+            <span class="calib-label">Ao (mm²)</span>
+            <span class="calib-readonly">{{ fmtC(data.r_Ao_mp, 6) }}</span>
           </div>
           <div class="calib-row">
             <span class="calib-label">Y1</span>
@@ -5276,12 +5593,28 @@ const CalibracionPage = {
             <input class="calib-input" type="number" step="0.001" v-model.number="form.r_m" />
           </div>
           <div class="calib-row">
-            <span class="calib-label">Calibración K</span>
-            <input class="calib-input" type="number" step="0.001" v-model.number="form.r_K_wedge" />
+            <span class="calib-label">Factor A</span>
+            <input class="calib-input" type="number" step="any" v-model.number="form.r_K_wedge_A" />
+          </div>
+          <div class="calib-row">
+            <span class="calib-label">Factor B</span>
+            <input class="calib-input" type="number" step="any" v-model.number="form.r_K_wedge_B" />
+          </div>
+          <div class="calib-row">
+            <span class="calib-label">Factor C</span>
+            <input class="calib-input" type="number" step="any" v-model.number="form.r_K_wedge_C" />
+          </div>
+          <div class="calib-row">
+            <span class="calib-label">Factor D</span>
+            <input class="calib-input" type="number" step="any" v-model.number="form.r_K_wedge_D" />
           </div>
 
           <div class="calib-divider"></div>
 
+          <div class="calib-row" title="K = A·ΔP³ + B·ΔP² + C·ΔP + D (ΔP en inH₂O)">
+            <span class="calib-label">Calibración K</span>
+            <span class="calib-readonly">{{ fmtC(kWedgeCalc, 4) }}</span>
+          </div>
           <div class="calib-row">
             <span class="calib-label">Delta P (inH₂O)</span>
             <span class="calib-readonly">{{ fmtC(data.r_PDT_02, 3) }}</span>
@@ -5353,22 +5686,32 @@ const CalibracionPage = {
   </div>`,
 
   setup(_, { emit }) {
-    const { ref, reactive, onMounted, onUnmounted } = Vue;
+    const { ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
     const data = reactive({  // solo-lectura (devueltos por el GET)
-      r_DP_gas: 0, r_Beta_mp: 0, r_Ao_cd: 0, r_Y1: 0, r_k_mp: 0,
-      r_PDT_02: 0, r_RE_W: 0, r_Qb_Liquido_W: 0,
+      r_DP_gas: 0, r_Beta_mp: 0, r_Ao_mp: 0, r_Y1: 0, r_k_mp: 0,
+      r_K_wedge: 1, r_DP_W: 0, r_PDT_02: 0, r_RE_W: 0, r_Qb_Liquido_W: 0,
       r_PDT_03: 0, r_PDT_01: 0, r_RE_L: 0, r_Qb_Liquido_L: 0,
     });
 
     const form = reactive({  // editables
       // Wedge Gas
-      r_D_wedge_gas: 0, r_h_wedge_gas: 0, r_k_mp: 0,
+      r_D_wedge_gas: 0, r_h_wedge_gas: 0, r_K_wedge_gas: 1,
       // Wedge Crudo
-      r_D_Wedge: 0, r_m: 0, r_K_wedge: 1,
+      r_D_Wedge: 0, r_m: 0,
+      r_K_wedge_A: 0, r_K_wedge_B: 0, r_K_wedge_C: 0, r_K_wedge_D: 1,
       // Laminar
       r_d_L: 0, r_L: 0, r_N_Tubos: 0,
       r_AK_L: 0, r_BK_L: 0, r_CK_L: 0,
+    });
+
+    const kWedgeCalc = computed(() => {
+      const a  = Number(form.r_K_wedge_A) || 0;
+      const b  = Number(form.r_K_wedge_B) || 0;
+      const c  = Number(form.r_K_wedge_C) || 0;
+      const d  = Number(form.r_K_wedge_D) || 0;
+      const dp = Number(data.r_DP_W ?? data.r_PDT_02) || 0;
+      return a * Math.pow(dp, 3) + b * Math.pow(dp, 2) + c * dp + d;
     });
 
     const fmtC = (v, d = 3) =>
@@ -5392,7 +5735,14 @@ const CalibracionPage = {
         const r = await fetch('/api/calibracion', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...form }),
+          body: JSON.stringify({
+            ...form,
+            r_K_wedge_gas: (form.r_K_wedge_gas !== '' && form.r_K_wedge_gas !== null && Number.isFinite(Number(form.r_K_wedge_gas))) ? Number(form.r_K_wedge_gas) : 1,
+            r_K_wedge_A: Number(form.r_K_wedge_A) || 0,
+            r_K_wedge_B: Number(form.r_K_wedge_B) || 0,
+            r_K_wedge_C: Number(form.r_K_wedge_C) || 0,
+            r_K_wedge_D: Number(form.r_K_wedge_D) || 0,
+          }),
         });
         if (r.ok) {
           emit('toast', '✅ Calibración guardada en el SoftPLC');
@@ -5406,7 +5756,7 @@ const CalibracionPage = {
     onMounted(() => { cargar(true); timer = setInterval(() => cargar(false), 2000); });
     onUnmounted(() => clearInterval(timer));
 
-    return { form, data, fmtC, guardarTodo };
+    return { form, data, kWedgeCalc, fmtC, guardarTodo };
   }
 };
 
@@ -6089,16 +6439,19 @@ const VariableCanvasPage = {
 
         <!-- ── OVERLAY NIVEL SEPARADOR (mismo que ProcesoPage) ── -->
         <div class="tank-overlay">
-          <svg width="100%" height="100%" viewBox="0 0 100 100"
-               preserveAspectRatio="none" style="position:absolute;inset:0;">
-            <rect x="0" y="0" width="100" height="100" fill="rgba(10,18,30,0.45)" rx="8"/>
-            <rect x="0" :y="100 - levelPct" width="100" :height="levelPct" fill="rgba(140,90,20,0.75)"/>
-            <rect x="0" :y="100 - Math.min(levelPct, 15)" width="100" :height="Math.min(levelPct, 15)" fill="rgba(20,60,100,0.7)"/>
-            <line x1="0" :y1="100-levelPct" x2="100" :y2="100-levelPct"
-                  stroke="rgba(80,200,255,0.6)" stroke-width="1.5"
-                  v-if="levelPct > 2 && levelPct < 98"/>
-            <rect x="0" y="0" width="12" height="100" fill="rgba(255,255,255,0.04)"/>
-          </svg>
+          <div class="tank-liquid"
+               :style="{ height: levelPct + '%' }">
+            <div class="tank-level-wave"
+                 :class="{ 'is-water-top': wcPct >= 99 }"
+                 v-if="levelPct > 2 && levelPct < 98"></div>
+            <div class="tank-oil"></div>
+            <div class="tank-water"
+                 :style="{ height: wcPct + '%' }">
+              <div class="tank-water-wave" v-if="wcPct > 1 && wcPct < 99 && levelPct > 4"></div>
+              <span class="tank-wc-label" v-if="waterLevelPct >= 14">WC {{ fmt(wcPct, 0) }}%</span>
+            </div>
+          </div>
+          <div class="tank-gloss"></div>
           <div class="tank-scale"><span>100</span><span>50</span><span>0</span></div>
         </div>
 
@@ -6313,6 +6666,11 @@ const VariableCanvasPage = {
       return parseFloat(isAux ? props.proc?.r_nivel_aux : props.proc?.r_LIT_001) || 0;
     });
     const levelPct = computed(() => Math.min(100, Math.max(0, activeLevel.value)));
+    const wcPct = computed(() => {
+      const v = parseFloat(props.proc?.r_WC);
+      return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0;
+    });
+    const waterLevelPct = computed(() => (levelPct.value * wcPct.value) / 100);
 
     // ─── Helpers tarjetas ────────────────────────────────────────
     function getCardColor(colorVal) {
@@ -6514,7 +6872,7 @@ const VariableCanvasPage = {
       canvasRef, availableVars, cards, form, imgError, polling, saveStatus,
       colorOptions, getCardColor, formatVal, getLiveVal,
       varsBySource, selectedVarSource, sourceBadgeStyle,
-      fmt, alarmCls, levelPct,
+      fmt, alarmCls, levelPct, wcPct, waterLevelPct,
       addCard, removeCard, clearCanvas, startDrag,
     };
   }
@@ -6536,6 +6894,7 @@ app.component('rangos-page', RangosPage);
 app.component('calibracion-page', CalibracionPage);
 app.component('daq-config-page', DaqConfigPage);
 app.component('hart-config-page', HartConfigPage);
+app.component('config-reporte-page', ConfigReportePage);
 app.component('modbus-rtu-config-page', ModbusRtuConfigPage);
 app.component('config-instrument-2-page', ConfigInstrument2Page);
 app.component('config-instrument-3-page', ConfigInstrument3Page);

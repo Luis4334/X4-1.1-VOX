@@ -1059,8 +1059,9 @@ _DEFAULT_ROWS = {'calibracion_config': {'cols': ['parametro', 'valor'],
                                          ['GAS-01', 'Fracción Gas Void – GVF', '%', 0.0, 100.0, 95.0, 90.0, 5.0, 2.0, 1.0, None, None, 0, None],
                                          ['VI-01', 'Viscosidad Crudo (VIT-01)', 'CP', -2.0, 10.0, 9.5, 9.0, 0.5, 0.2, 0.1, None, None, 0, None],
                                          ['WC', 'Corte de Agua (r_WC)', '%', 0.0, 100.0, 95.0, 90.0, 5.0, 2.0, 1.0, None, None, 0, None],
-                                         ['NIV-AUX', 'Nivel Auxiliar (r_nivel_aux)', '%', 0.0, 100.0, 95.0, 90.0, 5.0, 2.0, 2.0, None, None, 0,
-                                          None]]}}
+                                         ['NIV-AUX', 'Nivel Auxiliar (r_nivel_aux)', '%', 0.0, 100.0, 95.0, 90.0, 5.0, 2.0, 2.0, 60.0, 0.0, 0, None],
+                                         ['PDI-04', 'DP Gas (r_DP_gas)', 'inH2O', 0.0, 250.0, 240.0, 220.0, 5.0, 2.0, 1.0, None, None, 0, None],
+                                         ['PI-02', 'Presión de Crudo (r_P_Oil)', 'PSIG', 0.0, 600.0, 580.0, 550.0, 20.0, 10.0, 2.0, None, None, 0, None]]}}
 
 _DEFAULT_USERS = [
     ("admin", "pbkdf2:sha256:260000$admin123", "admin", 1),

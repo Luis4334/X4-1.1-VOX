@@ -82,6 +82,17 @@ _LAST_AI_POLL_TS = 0.0
 _AI_POLL_INTERVAL = 0.25  # 250 ms (4 Hz) para no saturar el bus RS-485 a 9600 bps
 
 
+def _invalidar_canales():
+    """Sin comunicación con la DAQ: NO conservar el último valor. Variables en 0 y
+    snapshot de la UI sin lectura (raw/ma = None, open_wire = True)."""
+    for (var_name, _addr, _escala, _desc) in _INPUT_MAP:
+        setattr(V, var_name, 0.0)
+    V._daq_channel_snapshot = [
+        {"ch": e[1], "var": e[0], "desc": e[3], "raw": None, "ma": None, "open_wire": True}
+        for e in _INPUT_MAP
+    ]
+
+
 def _leer_daq_hardware():
     """
     Lee un bloque contiguo de registros Modbus de la DAQ y los deposita
@@ -100,18 +111,7 @@ def _leer_daq_hardware():
 
     client = _mdaq.get_client()
     if client is None:
-        if not getattr(_mdaq, "_slave_responding", False):
-            V._daq_channel_snapshot = [
-                {
-                    "ch": entry[1],  # addr
-                    "var": entry[0],
-                    "desc": entry[3],
-                    "raw": None,
-                    "ma":  None,
-                    "open_wire": True,
-                }
-                for entry in _INPUT_MAP
-            ]
+        _invalidar_canales()
         return
 
     port_lock = _mdaq.get_lock()
@@ -174,6 +174,8 @@ def _leer_daq_hardware():
             )
             logger.debug(f"DAQ read miss en {_mdaq.DAQ_PORT} (slave={slave_id}, addr={start_addr}): {result}")
             _mdaq.mark_slave_no_response(err_msg)
+            if not getattr(_mdaq, "_slave_responding", True):
+                _invalidar_canales()
             return
 
         # Distribuir registros a sus variables V según el mapa
@@ -216,6 +218,7 @@ def _leer_daq_hardware():
         logger.error(f"Excepción leyendo DAQ en {_mdaq.DAQ_PORT}: {e}")
         is_port_err = any(kw in str(e).lower() for kw in ("permission", "access", "closed", "port", "serial", "handle"))
         _mdaq.mark_disconnected(f"Error en {_mdaq.DAQ_PORT}: {e}", close_port=is_port_err)
+        _invalidar_canales()
     finally:
         port_lock.release()
 

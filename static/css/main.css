@@ -165,7 +165,7 @@ html, body {
 .tag.alarm-hh   { background: var(--accent-red) !important; animation: blink 0.7s infinite; }
 .tag.alarm-h    { background: #c0760b !important; }
 .tag.alarm-l    { background: #1a5276 !important; }
-.tag.alarm-ll   { background: #4a235a !important; animation: blink 1s infinite; }
+.tag.alarm-ll   { background: #e20404 !important; animation: blink 1s infinite; }
 .tag.ctrl-tag   { background: #0a5c36; border-color: var(--accent-green); min-width: 100px; }
 .tag.warn-tag   { background: var(--bg-tag-warn); }
 
@@ -556,8 +556,24 @@ html, body {
 .pid-tag.alarm-hh { background: rgba(192,57,43,0.92) !important; border-color: #e74c3c !important; animation: blink 0.7s infinite; }
 .pid-tag.alarm-h  { background: rgba(150,80,10,0.9)  !important; border-color: #e67e22 !important; }
 .pid-tag.alarm-l  { background: rgba(20,60,100,0.9)  !important; border-color: #3498db !important; }
-.pid-tag.alarm-ll { background: rgba(60,20,90,0.92)  !important; border-color: #9b59b6 !important; animation: blink 1s infinite; }
+.pid-tag.alarm-ll { background: rgba(212, 20, 14, 0.92)  !important; border-color: #9b59b6 !important; animation: blink 1s infinite; }
 .pid-tag.warn-tag { background: rgba(100,70,10,0.88) !important; border-color: #d4a017 !important; }
+.pid-tag.comm-error {
+  background: rgba(127, 29, 29, 0.92) !important;
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.55);
+}
+.pt-err-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 9px;
+  font-weight: 800;
+  border-radius: 3px;
+  background: #ef4444;
+  color: #fff;
+  vertical-align: middle;
+}
 
 .pt-name {
   font-size: 10px;
@@ -675,14 +691,104 @@ html, body {
    Calculado para un contenedor que ocupa 100% real de ancho. */
 .tank-overlay {
   position: absolute;
-  left:   10.8%;
-  top:    24%;
-  width:  6.8%;
+  left:   10.5%;
+  top:    25%;
+  width:  7.1%;
   height: 52%;
   overflow: hidden;
   border-radius: 4px;
   pointer-events: none;
   z-index: 8;
+  background: rgba(10, 18, 30, 0.45);
+}
+
+.tank-liquid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  transition: height 0.6s ease;
+}
+
+.tank-level-wave {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 200%;
+  height: 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4 L60 8 L0 8 Z' fill='rgba(48,34,22,0.93)'/%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4' fill='none' stroke='rgba(80,200,255,0.85)' stroke-width='1.3'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-size: 25% 100%;
+  animation: tankWaterWave 3.8s linear infinite reverse;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tank-level-wave.is-water-top {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4 L60 8 L0 8 Z' fill='rgba(22,72,138,0.88)'/%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4' fill='none' stroke='rgba(80,200,255,0.85)' stroke-width='1.3'/%3E%3C/svg%3E");
+}
+
+.tank-oil {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(48, 34, 22, 0.93) 0%, rgba(24, 16, 10, 0.96) 100%);
+}
+
+.tank-water {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(22, 72, 138, 0.88) 0%, rgba(12, 38, 84, 0.94) 100%);
+  transition: height 0.6s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tank-water-wave {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 200%;
+  height: 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 8' preserveAspectRatio='none'%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4 L60 8 L0 8 Z' fill='rgba(22,72,138,0.88)'/%3E%3Cpath d='M0 4 Q15 1 30 4 T60 4' fill='none' stroke='rgba(110,195,255,0.6)' stroke-width='1'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  background-size: 25% 100%;
+  animation: tankWaterWave 3.2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes tankWaterWave {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-50%); }
+}
+
+.tank-wc-label {
+  position: relative;
+  z-index: 2;
+  font-family: 'Roboto Mono', monospace;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(215, 238, 255, 0.92);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tank-gloss {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 12%;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+  z-index: 3;
 }
 
 /* Escala vertical (100 / 50 / 0) a la izquierda del overlay */

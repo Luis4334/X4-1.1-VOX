@@ -24,6 +24,31 @@ EXE_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path
 os.chdir(EXE_DIR)
 
 
+def _setup_windowless_streams():
+    """En modo sin consola (console=False), sys.stdout/sys.stderr son None en Windows.
+    Redirige ambos a x4_vox.log (rotando a .bak si supera 5 MB) para evitar errores
+    en print(), logging, Flask y Werkzeug."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log_path = os.path.join(EXE_DIR, "x4_vox.log")
+    try:
+        if os.path.exists(log_path) and os.path.getsize(log_path) > 5 * 1024 * 1024:
+            bak_path = log_path + ".bak"
+            if os.path.exists(bak_path):
+                os.remove(bak_path)
+            os.replace(log_path, bak_path)
+        stream = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        stream = open(os.devnull, "w", encoding="utf-8", errors="replace")
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
+
+_setup_windowless_streams()
+
+
 def log(msg):
     print(f"[X4-VOX] {msg}", flush=True)
 
