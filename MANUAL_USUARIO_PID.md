@@ -49,7 +49,7 @@ En la pantalla de **Proceso**, si haces clic en los botones **PCV-01** o **LCV-0
     *   *Comportamiento:* Las válvulas ignorarán las matemáticas del PID; el SP y las lecturas no influirán, la válvula irá al 25% y se quedará fija. Excelentísimo para arranques de planta fríos.
 2.  **Modo AUTO:** La inteligencia del SCADA toma el volante.
     *   *Uso:* Escribe el valor operativo deseado en `SP` (ej. `30` para nivel 30%) y asegúrate de que el botón `Auto` esté en verde.
-    *   *Comportamiento:* El sistema re-calculará la posición óptima de la válvula cada medio segundo (500 ms) frente a perturbaciones de flujo de agua, crudo o gas natural.
+    *   *Comportamiento:* El controlador PI/PID del SoftPLC recalcula la posición de la válvula cada **1000 ms (1 s)** (`SCAN_CYCLE_TARGET_MS = 1000`), mientras que la pantalla web refresca los valores en vivo cada **250 ms** por WebSocket. Note que internamente el bloque `FB_PIDE` opera como **controlador PI** (el valor `Kd` se guarda por compatibilidad, pero no interviene en la ecuación).
 
 ### Sistemas Inteligentes (Integrados en tu código)
 *   **Transferencia "Bumpless" (Sin Golpes):** Si estás controlando la válvula manualmente en 35% y luego cambias el radio-botón a **Auto**, el SCADA es lo suficientemente listo como para tomar ese `35%` como punto de partida para el PID. Nunca dará un "salto" repentino al 0% ni al 100%, evitando el estrés en la tubería y un fenómeno llamado golpe de ariete.
@@ -59,7 +59,7 @@ En la pantalla de **Proceso**, si haces clic en los botones **PCV-01** o **LCV-0
 
 ## 4. Escenarios y Ejemplos Prácticos de Simulación
 
-Puedes probar cómo responde este algoritmo matemático introduciendo los siguientes valores en tu plataforma:
+Puedes probar cómo responde este algoritmo matemático introduciendo los siguientes valores en tu plataforma (para pruebas en frío sin planta real puedes fijar `PI-01` o `LI-01` en **Modo Manual** desde **Configuracion → Rangos y Alarmas**):
 
 ### Escenario A: Respuesta Perfecta y Amortiguada
 *   **Objetivo:** Bajar la presión de 90 a 50 PSIG rápidamente pero parando suavemente (Amortiguado).
@@ -93,4 +93,7 @@ Puedes probar cómo responde este algoritmo matemático introduciendo los siguie
 1.  **Arranque en Frío:** Abre tu Dashboard MFM y cerciórate de que **LCV-01** y **PCV-01** estén en **MANUAL**, fijadas en aperturas razonables.
 2.  **Transición Controlada:** Espera a que el Separador alcance una presión y un nivel cercano a tus Setpoints (SP) objetivo.
 3.  **Enganche Auto:** Ingresa a cada modal, verifica que tu `SP` escrito sea lógico (ej. 30%), y presiona **Auto**. ¡El `Bumpless Transfer` del SCADA hará la transición increíblemente suave!
-4.  **Botón de Pánico:** Si una válvula pierde calibración neumática o si los transmisores (PI-01 / LI-01) mandan señales rotas o fuera de rango, usa el botón **Deshabilitar Lazos** en la barra izquierda. El sistema congelará los valores CV para evitar cierres o aperturas bruscas debido a señales de sensores dañados.
+4.  **Botón de Pánico (`Deshab. Lazos`) y Falla de Sensores (`ERR` / Sobrepresión):**
+    *   Si una válvula falla o si `PI-01` / `LI-01` pierden comunicación HART/Modbus (mostrando **`0.00`** y el badge rojo **`ERR`** en `Inicio / Proceso`), usa el botón **Deshab. Lazos** en la parte inferior del menú lateral: el sistema pondrá las válvulas en posición segura (**`LCV-01 → 100 %` abierta** y **`PCV-01 → 0 %` cerrada**) para evitar acciones erráticas por lectura en `0`.
+    *   Además, el SoftPLC deshabilita los lazos **automáticamente** si `PI-01` o `PI-02` igualan o superan su umbral **`SP HH`** de sobrepresión configurado en `Rangos y Alarmas`.
+    *   Para ver la guía completa de todas las pantallas del sistema, consulta [`MANUAL_OPERADOR_X4_VOX.md`](MANUAL_OPERADOR_X4_VOX.md).

@@ -9,16 +9,16 @@
 
 ## 1. ¿Qué Guardan Exactamente `FI-03` y `Q_GAS` en la Serie de Tiempo del Excel?
 
-En el archivo **`app.py`** del sistema X4-VOX (líneas 851, 906 y 1137–1164), la función `_persist_lecturas()` que escribe cada fila de la tabla `lecturas_proceso` (y que luego se exporta a la hoja **Lecturas Históricas** del Excel) tiene el siguiente código literal:
+En el archivo **`app.py`** del sistema X4-VOX (en la construcción de `process_data` dentro de `websocket_updater()` y en la función `_persist_lecturas()`), la escritura de cada fila de la tabla `lecturas_proceso` (y que luego se exporta a la hoja **Lecturas Históricas** del Excel, junto con las variables adicionales marcadas en `Config de Reporte` / `report_config.json`) utiliza el siguiente mapeo literal:
 
 ```python
-# app.py — Construcción de process_data (líneas 851, 865, 866 y 906):
+# app.py — Construcción de process_data en websocket_updater():
 "r_Q_gas_STD":      round(V.r_Q_gas_STD, 3),                        # Caudal de gas libre estándar
 "r_Q_gas":          round(V.r_Q_gas, 3),                            # Caudal de gas libre en línea (Cuña / Vortex)
 "r_Transmisor_Gas": round(getattr(V, "r_Transmisor_Gas", 0.0), 2),  # DP Wedge Gas (inH2O)
 "Q_Gas":            round(V.r_Q_gas_STD, 3),                        # Q.Gas (mapeado a r_Q_gas_STD)
 
-# app.py — Función _persist_lecturas(data) que guarda en la BD (líneas 1141, 1153 y 1163):
+# app.py — Mapeo en _persist_lecturas(data) que guarda en la BD SQLite3:
 mapping = {
     "FI-03":   "r_Q_gas_STD",
     "PI-01":   "r_P_Gas",

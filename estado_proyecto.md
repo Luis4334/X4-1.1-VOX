@@ -1,19 +1,31 @@
-# Estado Actual del Proyecto: Integración HART y Fase 3
-**Fecha de actualización:** Junio 2026
+# Estado Actual del Proyecto: X4-1.1-VOX (MFM Orinoco)
 
-## 📌 Contexto General
-Hemos superado la fase de descubrimiento de hardware. El sistema ya posee la arquitectura "Todo en Uno" operativa, conectando el SoftPLC (ciclo de 100ms), la API Flask y los WebSockets. Las comunicaciones básicas con la DAQ y el Gateway HART están resueltas a nivel de software, por lo que ahora el enfoque está en la **integración de datos en la Fase 3 y pruebas de campo físicas**.
+**Última actualización:** Diciembre 2026  
+**Versión de Software:** X4-1.1-VOX (Portable `X4-VOX.exe` + SQLite3 WAL)
 
-## ✅ Hitos Completados
-1. **Gateway HART (ICP DAS HRT-711):** Se desarrolló el decodificador de formato Float BADC y el hilo `HARTPoller`. El sistema ya lee Caudal (PV1), DP (PV2), SP (PV3) y Temperatura (PV4), visualizándose en la página de configuración del dashboard.
-2. **Estabilidad Modbus:** Se resolvió el bloqueo de canales en `0.00` causado por cambios en `pymodbus` (cambio de `slave` a `device_id`). La DAQ principal ahora carga sus parámetros dinámicamente desde MySQL.
-3. **Lógica de Fase 3 (Caudal):** El archivo `fase3_caudal.py` ya contiene la lógica de migración completa para los cálculos de caudal (Laminar y Wedge), densidad y volumetría.
+---
 
-## 🎯 Próximos Pasos (Enfoque Fase 3 y Hardware)
+## Resumen Ejecutivo
 
-Efectivamente, el trabajo central recae ahora en conectar la adquisición con la **Fase 3**:
+El sistema **MFM Orinoco (X4-1.1-VOX)** se encuentra en estado **operativo y productivo**, ejecutándose de forma 100 % autónoma y offline en Windows con el SoftPLC migrado completamente a Python (`python_migration/`) y servido mediante interfaz web SCADA/HMI en tiempo real (`Flask` + `Socket.IO` + `Vue 3`).
 
-- [ ] **1. Inyección de Datos HART al SoftPLC (Urgente):** Aunque leemos el HART para el Frontend, esos datos aún no alimentan al "Cerebro" del PLC (`V`). Debemos modificar el código para que las variables leídas del Rosemount (PV1..PV4) sobrescriban variables como `V.r_DP_W`, `V.r_P_Gas`, `V.r_T_Gas`, etc., y así sean procesadas por la **Fase 3** y los PIDs.
-- [ ] **2. Revisión Física de DAQ Principal (Valores en 0.00):** Comprobar físicamente si la tarjeta DAQ está recibiendo correctamente las corrientes (4-20mA) en el puerto COM3, ya que el sistema a veces reporta ceros o desconexión.
-- [ ] **3. Prueba Física de Red HART:** Conectar el Gateway ICP físicamente en la red (IP `192.168.255.1`) y corroborar que el dashboard marca el estado de conexión en color verde.
-- [ ] **4. Detalles Menores (Fase 1):** Crear una carpeta `config_files` vacía para eliminar el aviso visual de "Archivo combo box no encontrado" al iniciar el sistema.
+---
+
+## Subsistemas Completados y Verificados
+
+1. **Base de Datos Autónoma SQLite3 WAL (`db_sqlite.py`)**:
+   * Migración completa desde XAMPP/MySQL hacia SQLite3 nativo en modo `WAL` (`x4.db`) con `synchronous=FULL`, verificación automática de integridad al arranque, respaldos automáticos rotativos en `backups/` (5 versiones), autorrecuperación desde cuarentena y semilla inicial (`db_seed/seed_config.json`).
+2. **Motor SoftPLC y Control PID (`python_migration/`)**:
+   * Ciclo determinista de **1000 ms (1 s)** ejecutando las 9 fases completas (`fase1_sistema.py` a `fase9_mejora.py`).
+   * Lazos `PIC-01` (`PCV-01`) y `LIC-01` (`LCV-01`) con transferencia sin saltos, anti-windup, paro seguro (`Deshab. Lazos`: `LCV-01 → 100 %`, `PCV-01 → 0 %`) y protección automática ante sobrepresión por `SP HH` de `PI-01` / `PI-02`.
+3. **Comunicación HART Optimizada (`python_migration/comunicacion_hart.py`)**:
+   * Lectura rápida del gateway **ICP DAS HRT-711** cada **0.25 s (4 Hz)** con `TCP_NODELAY`, lectura en bloque con preferencia automática `FC4/FC3`, deduplicación en fallback por `hart_device_index`, guardia `NaN/Inf`, **PV4 directo en °C**, **10 decimales** en `Config HART`, telemetría de latencia y push WebSocket **`hart_live`**.
+4. **Manejo de Errores y Reseteo a `0` (`ERR`)**:
+   * Ante falla de comunicación en canales HART o comandos Modbus RTU (tras 3 fallos consecutivos), el sistema fuerza **`0.0`** en memoria `V`, vistas `Config HART` / `Configuración Modbus`, diagrama P&ID (`Inicio / Proceso`), tarjetas de `Monitor Variables` (con badge rojo **`ERR`**) e históricos/reportes (`lecturas_proceso`), evitando datos congelados.
+5. **Pruebas de Pozo, Reportes Configurables y Puente Rubicon**:
+   * Histórico de pruebas (`Completada` / `Abortada` / `En progreso`) con exportación Excel (`.xlsx`) de 2 hojas personalizable desde **`Config de Reporte`** (`report_config.json`).
+   * Botón en **`Rangos y Alarmas`** para ocultar/mostrar columnas extra (`Mín/Máx`, `DB`, `RAW`).
+   * Puente Modbus TCP Esclavo (`rubicon_modbus_server.py` / `iniciar_puente_rubicon.bat`) para publicación de datos hacia PLC Rubicon en puerto `502`.
+6. **Distribución Portable (`X4-VOX.exe`) y Documentación**:
+   * Compilación PyInstaller sin consola (`installer/build_exe.bat`) con todos los recursos web y fuentes empaquetados offline.
+   * Manual operativo completo pantalla por pantalla publicado en [`MANUAL_OPERADOR_X4_VOX.md`](MANUAL_OPERADOR_X4_VOX.md).

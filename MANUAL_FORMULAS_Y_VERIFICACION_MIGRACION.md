@@ -13,14 +13,14 @@ Incluye:
 
 ## 1. Arquitectura de Ejecución y Flujo de Datos (De Origen a Resultado Final)
 
-El motor de cálculo del SoftPLC se ejecuta cíclicamente cada `SCAN_TIME_MS` (por defecto `100 ms`) en [main.py](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/main.py) siguiendo el orden determinista de fases heredado de ISaGRAF:
+El motor de cálculo del SoftPLC se ejecuta cíclicamente cada `SCAN_CYCLE_TARGET_MS` (por defecto `1000 ms` en [`config.py`](config.py) / [`scan_engine.py`](python_migration/scan_engine.py)) siguiendo el orden determinista de fases heredado de ISaGRAF:
 
 ```mermaid
 flowchart TD
     subgraph IN["1. Capa de Adquisición y Arbitraje de Fuentes"]
         M["Modo Manual (Rangos y Alarmas)<br/>V.instrument_overrides — Prioridad 1"]
         MB["Modbus RTU Externo (Coriolis / Esclavos)<br/>V.modbus_values — Prioridad 2"]
-        HT["Gateway HART (Fieldgate FXA42)<br/>V.hart_values — Prioridad 3"]
+        HT["Gateway HART (ICP DAS HRT-711)<br/>V.hart_values — Prioridad 3"]
         DQ["DAQ Analógico 4-20 mA (ICP DAS M-7026)<br/>r_Local_2/4_I_ChXData — Prioridad 4"]
     end
 
@@ -57,18 +57,18 @@ flowchart TD
 ```
 
 ### 1.1 Jerarquía de Prioridad de Origen de Datos (Sin Conflictos)
-Cada instrumento del sistema tiene asignado un `tag` (ej. `PDI-01`, `PI-01`, `TI-01`, `WC`, etc.) y su valor en tiempo real se resuelve en [`global_vars.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/global_vars.py) y [`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py) respetando estrictamente esta prioridad:
+Cada instrumento del sistema tiene asignado un `tag` (ej. `PDI-01`, `PI-01`, `TI-01`, `WC`, etc.) y su valor en tiempo real se resuelve en [`global_vars.py`](python_migration/global_vars.py) y [`fase2_entradas.py`](python_migration/fase2_entradas.py) respetando estrictamente esta prioridad:
 
 1. **Prioridad 1 — Modo Manual (`Rangos y Alarmas`):** Si el operador activa el botón `🔴 Manual` en la pantalla **Rangos y Alarmas**, el valor ingresado en `Valor Manual` (`V.instrument_overrides[tag]`) se fija inmediatamente y bloquea cualquier sobreescritura desde HART, Modbus o DAQ.
 2. **Prioridad 2 — Modbus RTU Externo (`Configuración Modbus`):** Si el instrumento está en `🟢 Auto` y existe una variable activa mapeada a ese rol en **Configuración Modbus** (`V.modbus_owns(tag)`), el sistema utiliza el valor leído por Modbus RTU (`V.modbus_values[tag]`).
-3. **Prioridad 3 — Comunicación HART (`Config HART`):** Si el instrumento está en `🟢 Auto`, no está tomado por Modbus RTU, y su canal HART está habilitado (`V.hart_owns(tag)`), [`comunicacion_hart.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/comunicacion_hart.py) inyecta el valor primario `PV1` del transmisor inteligente y [`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py) salta el escalamiento DAQ de ese canal para evitar parpadeos (`37 → 0 → 37`).
+3. **Prioridad 3 — Comunicación HART (`Config HART`):** Si el instrumento está en `🟢 Auto`, no está tomado por Modbus RTU, y su canal HART está habilitado (`V.hart_owns(tag)`), [`comunicacion_hart.py`](python_migration/comunicacion_hart.py) inyecta los valores `PV1`–`PV4` del transmisor inteligente (con temperatura `PV4` directa en `°C` y reseteo a `0.0` + badge `ERR` ante falla de comunicación), y [`fase2_entradas.py`](python_migration/fase2_entradas.py) salta el escalamiento DAQ de ese canal para evitar parpadeos (`37 → 0 → 37`).
 4. **Prioridad 4 — DAQ Analógico 4–20 mA (`Config AI/AO/DI/DO`):** Si ninguna de las tres fuentes anteriores reclama el tag (`V.source_is_free(tag)`), se lee el registro crudo del módulo **ICP DAS M-7026** y se escala linealmente con `FB_SCL`.
 
 ---
 
 ## 2. Tabla Maestra de Instrumentos y Tags de Origen (Fase 2)
 
-Implementado en [`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py) y [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py):
+Implementado en [`fase2_entradas.py`](python_migration/fase2_entradas.py) y [`function_blocks.py`](python_migration/function_blocks.py):
 
 | Tag HMI / Rol | Descripción del Instrumento | Canal DAQ Origen (`V`) | Bloque Escalamiento | Variable Interna SoftPLC (`V`) | Unidad | Interfaces donde se Muestra |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -95,10 +95,10 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 
 ---
 
-### 3.1 Fase 2: Acondicionamiento de Señales, Escalamiento y Filtrado ([`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py) y [`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py))
+### 3.1 Fase 2: Acondicionamiento de Señales, Escalamiento y Filtrado ([`function_blocks.py`](python_migration/function_blocks.py) y [`fase2_entradas.py`](python_migration/fase2_entradas.py))
 
 #### Ecuación 1 — Conversión Analógica-Digital del DAQ a Corriente de Lazo ($4\text{–}20\text{ mA}$)
-- **Nombre Científico:** Función de Transferencia Lineal ADC de Registro Entero a Miliamperios (`p02_lectura_ai`, [`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py#L84-L98)).
+- **Nombre Científico:** Función de Transferencia Lineal ADC de Registro Entero a Miliamperios (`p02_lectura_ai`, [`fase2_entradas.py`](python_migration/fase2_entradas.py#L84-L98)).
 - **Fórmula:**
   $$I_{\text{mA}} = \frac{\text{Raw}_{\text{Modbus}}}{\text{Escala}}$$
   *(Con detección de lazo abierto/rotura de cable si $\text{Raw}_{\text{Modbus}} \in \{32767, 65535\} \implies I_{\text{mA}} = 0.0$).*
@@ -107,7 +107,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Config AI/AO/DI/DO** (columnas *Raw (×escala)* y *Valor V (mA)*).
 
 #### Ecuación 2 — Escalamiento Lineal de Dos Puntos (`FB_SCL`)
-- **Nombre Científico:** Interpolación Lineal Afín de Rango de Instrumentación Estándar ISA (`FB_SCL.execute`, [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py#L140-L176)).
+- **Nombre Científico:** Interpolación Lineal Afín de Rango de Instrumentación Estándar ISA (`FB_SCL.execute`, [`function_blocks.py`](python_migration/function_blocks.py#L140-L176)).
 - **Fórmula:**
   $$\text{EU} = \left(\frac{\text{InEUMax} - \text{InEUMin}}{\text{InRawMax} - \text{InRawMin}}\right) \cdot \left(I_{\text{mA}} - \text{InRawMin}\right) + \text{InEUMin}$$
 - **Tags de Origen:**
@@ -118,13 +118,13 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Se configura en **Configuración → Rangos y Alarmas** (columnas *Mínimo*, *Máximo*, *RAW L*, *RAW H*) y se visualiza en **Inicio / Proceso**.
 
 #### Ecuación 3 — Saturación o Limitador de Rango (`FB_HLL`)
-- **Nombre Científico:** Operador de Acotamiento (Clamping / Hard Limiter) (`FB_HLL.execute`, [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py#L179-L214)).
+- **Nombre Científico:** Operador de Acotamiento (Clamping / Hard Limiter) (`FB_HLL.execute`, [`function_blocks.py`](python_migration/function_blocks.py#L179-L214)).
 - **Fórmula:**
   $$\text{Out} = \min\left(\text{HighLimit}, \; \max\left(\text{LowLimit}, \; \text{In}\right)\right)$$
 - **Propósito:** Garantiza que picos eléctricos por debajo de $4\text{ mA}$ o sobre $20\text{ mA}$ no introduzcan valores negativos (como presiones o cortes de agua negativos) en las ecuaciones logarítmicas y de raíz cuadrada de la Fase 3.
 
 #### Ecuación 4 — Conversiones Termométricas Celsius ↔ Fahrenheit
-- **Nombre Científico:** Transformación Termométrica Lineal Internacional ([`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py#L314-L320)).
+- **Nombre Científico:** Transformación Termométrica Lineal Internacional ([`fase2_entradas.py`](python_migration/fase2_entradas.py#L314-L320)).
 - **Fórmulas:**
   $$r\_T\_oil\_F = 1.8 \cdot r\_T\_Oil\_C + 32.0$$
   $$r\_T\_W\_C = r\_T\_Oil\_C, \qquad r\_T\_W\_F = r\_T\_oil\_F$$
@@ -134,7 +134,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Inicio / Proceso** (debajo de `TIT-02` muestra `°F`), **Inicio de Prueba** y **PVT**.
 
 #### Ecuación 5 — Conmutación Automática/Manual entre Transmisor DP Laminar de Alta (`PDI-01`) y de Baja (`PDI-03`)
-- **Nombre Científico:** Lógica de Selección de Rango Dual (Split-Range DP Selection) ([`fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py#L325-L343)).
+- **Nombre Científico:** Lógica de Selección de Rango Dual (Split-Range DP Selection) ([`fase2_entradas.py`](python_migration/fase2_entradas.py#L325-L343)).
 - **Fórmula:**
   $$r\_DP\_L = \begin{cases} r\_PDT\_03, & \text{si } b\_SEL\_T\_baja = \text{True} \;\; \text{ó} \;\; (r\_PDT\_03 < r\_Max\_min\_Transbaja \;\land\; r\_PDT\_01 < r\_Max\_min\_Transbaja) \\ r\_PDT\_01, & \text{en caso contrario} \end{cases}$$
 - **Tags de Origen:** `r_PDT_01` (DP Alta), `r_PDT_03` (DP Baja), umbral `r_Max_min_Transbaja` (`150.0 inH2O`), selector `b_SEL_T_baja`.
@@ -142,17 +142,17 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Se selecciona en **Configuración → Selección Instrumentos → Método de Medición de Líquido → Manual → Laminar → Transmisor Laminar (Automático / Baja)**.
 
 #### Ecuación 6 — Filtro Digital Pasa-Bajas de Primer Orden (`FB_FILT_C`)
-- **Nombre Científico:** Filtro Exponencial Recursivo IIR (Suavizado de 1er Orden / Media Móvil Exponencial) (`FB_FILT_C.execute`, [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py#L287-L321)).
+- **Nombre Científico:** Filtro Exponencial Recursivo IIR (Suavizado de 1er Orden / Media Móvil Exponencial) (`FB_FILT_C.execute`, [`function_blocks.py`](python_migration/function_blocks.py#L287-L321)).
 - **Fórmula:**
   $$y[k] = \frac{(N_s - 1) \cdot y[k-1] + x[k]}{N_s}$$
   donde $N_s$ (`i_Samples_to_filter`) es la constante de amortiguamiento en muestras.
 
 ---
 
-### 3.2 Fase 3a: Termodinámica de Fluidos, Densidades y Viscosidades ([`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py))
+### 3.2 Fase 3a: Termodinámica de Fluidos, Densidades y Viscosidades ([`fase3_densidad.py`](python_migration/fase3_densidad.py))
 
 #### Ecuación 7 — Factor de Compresibilidad del Gas Natural ($Z$)
-- **Nombre Científico:** Aproximación Polinomial de Cuarto Orden de la Carta de **Standing y Katz (1942)** en función de la Presión Pseudorreducida (`f03a_densidad_gas`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L38-L55)).
+- **Nombre Científico:** Aproximación Polinomial de Cuarto Orden de la Carta de **Standing y Katz (1942)** en función de la Presión Pseudorreducida (`f03a_densidad_gas`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L38-L55)).
 - **Fórmulas:**
   1. **Presión Pseudorreducida ($P_{pr}$):**
      $$P_{pr} = \frac{r\_P\_Gas + r\_PA}{r\_Pc\_Gas}$$
@@ -165,7 +165,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Propiedades** (Sección *Factor de Compresibilidad del Gas Z*).
 
 #### Ecuación 8 — Factor de Expansión Volumétrica del Gas ($E_e$)
-- **Nombre Científico:** Ley de Gases Reales No Ideales (Ecuación de Estado AGA Report No. 3 / API MPMS 14.3) (`f03a_densidad_gas`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L56-L61)).
+- **Nombre Científico:** Ley de Gases Reales No Ideales (Ecuación de Estado AGA Report No. 3 / API MPMS 14.3) (`f03a_densidad_gas`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L56-L61)).
 - **Fórmula:**
   $$r\_Ee\_PT = \frac{19.6523 \cdot (r\_P\_Gas + r\_PA)}{(r\_T\_Gas + 273.0) \cdot r\_Z\_Gas\_P}$$
   *(Nota: la constante $\frac{T_{\text{std}}}{P_{\text{std}}} = \frac{288.889\text{ K}}{14.7\text{ psia}} = 19.6523\text{ K/psia}$ convierte volúmenes de condiciones de línea $(P, T)$ a condiciones estándar de $60^\circ\text{F}$ y $14.7\text{ psia}$).*
@@ -173,7 +173,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Tag de Salida:** `r_Ee_PT`.
 
 #### Ecuación 9 — Densidad Real del Gas a Condiciones de Línea ($\rho_{\text{gas}}$)
-- **Nombre Científico:** Ecuación de Estado de Gases Reales en Unidades Métricas (`f03a_densidad_gas`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L62-L67)).
+- **Nombre Científico:** Ecuación de Estado de Gases Reales en Unidades Métricas (`f03a_densidad_gas`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L62-L67)).
 - **Fórmulas:**
   $$r\_d\_Gas\_TP = \frac{(r\_P\_Gas + r\_PA) \cdot 6.897}{r\_Z\_Gas\_P \cdot r\_R\_gas \cdot (r\_T\_Gas + 273.2)}$$
   $$r\_d\_Gas\_W = 1.223 \cdot r\_Ee\_PT \cdot r\_SG\_Gas$$
@@ -182,7 +182,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Propiedades** (Campo *Densidad del Gas (Kg/m3)*).
 
 #### Ecuación 10 — Gravedad Específica y Densidad Estándar del Crudo ($60^\circ\text{F}$)
-- **Nombre Científico:** Definición de Gravedad API del **American Petroleum Institute (API MPMS Cap. 11.1 / ASTM D1250)** ([`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L317-L320) y [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L81-L82)).
+- **Nombre Científico:** Definición de Gravedad API del **American Petroleum Institute (API MPMS Cap. 11.1 / ASTM D1250)** ([`fase3_caudal.py`](python_migration/fase3_caudal.py#L317-L320) y [`fase3_densidad.py`](python_migration/fase3_densidad.py#L81-L82)).
 - **Fórmulas:**
   $$r\_S\_Oil\_ref = \frac{141.5}{131.5 + r\_API\_2}$$
   $$r\_d\_Oil\_ref = r\_S\_Oil\_ref \cdot 0.9990121$$
@@ -192,7 +192,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Propiedades** (Campo *Densidad Ref Crudo*).
 
 #### Ecuación 11 — Factor de Corrección Volumétrica del Crudo por Temperatura y Presión ($C_{tl} \cdot C_{pl}$)
-- **Nombre Científico:** Correlación Termo-Compresible **API MPMS Capítulo 11.1 / ASTM D1250 (Tablas 24A/54A y 11.1.7.2)** para Crudos (`f03b_densidad_crudo`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L84-L115)).
+- **Nombre Científico:** Correlación Termo-Compresible **API MPMS Capítulo 11.1 / ASTM D1250 (Tablas 24A/54A y 11.1.7.2)** para Crudos (`f03b_densidad_crudo`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L84-L115)).
 - **Fórmulas Paso a Paso:**
   1. **Coeficiente de Expansión Térmica a $60^\circ\text{F}$ ($\alpha_{60}$, Tabla Crudos $K_0 = 341.0957$):**
      $$r\_coef\_Oil = 341.0957 \cdot \left(r\_d\_Oil\_ref \cdot 1000\right)^{-2}$$
@@ -207,7 +207,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Tags de Salida:** `r_coef_Oil`, `r_ZL_Oil_T`, `r_Coil`, `r_S_Oil_PT`, `r_d_Oil_PT` ($\text{g/cm}^3$).
 
 #### Ecuación 12 — Viscosidad Cinemática y Dinámica del Crudo (Correlación de Walther-ASTM D341)
-- **Nombre Científico:** Ecuación Doble-Logarítmica de **Walther (1931) / Norma ASTM D341** para la relación Viscosidad-Temperatura de Hidrocarburos Líquidos (`f03b_densidad_crudo`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L121-L147)).
+- **Nombre Científico:** Ecuación Doble-Logarítmica de **Walther (1931) / Norma ASTM D341** para la relación Viscosidad-Temperatura de Hidrocarburos Líquidos (`f03b_densidad_crudo`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L121-L147)).
 - **Fórmulas:**
   Dados dos puntos de laboratorio de referencia $(r\_t1, r\_v1)$ y $(r\_t2, r\_v2)$ (por defecto $t_1 = 30^\circ\text{C}, \nu_1 = 805\text{ cSt}$ y $t_2 = 55^\circ\text{C}, \nu_2 = 175\text{ cSt}$):
   $$W_1 = \log_{10}\left(\log_{10}(r\_v1 + 0.7)\right), \qquad W_2 = \log_{10}\left(\log_{10}(r\_v2 + 0.7)\right)$$
@@ -219,7 +219,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Se conmuta en **Configuración → Selección de Fórmulas** (*Viscosidad del Crudo: Fórmula 1 Medida vs. Fórmula 2 Calculada*).
 
 #### Ecuación 13 — Densidad del Agua de Formación a Condiciones de Línea ($P, T$)
-- **Nombre Científico:** Polinomio Térmico de 5° Orden con Corrección Piezométrica Lineal para Salmueras/Agua de Formación (`f03c_densidad_agua`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L155-L185)).
+- **Nombre Científico:** Polinomio Térmico de 5° Orden con Corrección Piezométrica Lineal para Salmueras/Agua de Formación (`f03c_densidad_agua`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L155-L185)).
 - **Fórmulas:**
   Sea $\Delta T = r\_T\_W\_F - 60.0$:
   $$C_{W,T} = 1 - 8.7517\times 10^{-5}\Delta T - 1.7927\times 10^{-6}\Delta T^2 + 7.959\times 10^{-9}\Delta T^3 - 5.8549\times 10^{-11}\Delta T^4 + 3.492\times 10^{-13}\Delta T^5$$
@@ -229,7 +229,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Tags de Salida:** `r_CW_TP`, `r_d_W_TP` ($\text{g/cm}^3$), `r_d_Lg_TP` (densidad de la fase líquida crudo+agua).
 
 #### Ecuación 14 — Densidad Trifásica de la Mezcla y Viscosidad de Emulsión (Modelo de Inversión de Fase PTOI)
-- **Nombre Científico:** Regla de Mezcla Volumétrica Trifásica y **Modelo Exponencial de Richardson (1933) / Brinkman con Punto de Inversión de Fase (PTOI)** (`f03d_densidad_mezcla`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L193-L246)).
+- **Nombre Científico:** Regla de Mezcla Volumétrica Trifásica y **Modelo Exponencial de Richardson (1933) / Brinkman con Punto de Inversión de Fase (PTOI)** (`f03d_densidad_mezcla`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L193-L246)).
 - **Fórmulas:**
   1. **Densidad de la Mezcla Multifásica ($\text{g/cm}^3$):**
      $$r\_d\_m\_PT = \left(\frac{100 - r\_WC}{100}\right) r\_d\_Oil\_PT + \left(\frac{r\_WC}{100}\right) r\_d\_W\_TP + \left(\frac{r\_GVoidF}{100}\right) \frac{r\_d\_Gas\_TP}{1000}$$
@@ -247,7 +247,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** `b_externa` se conmuta en **Configuración → Selección de Fórmulas** (*Viscosidad Externa: Fórmula 3 Polinómica vs. Fórmula 4 Exponencial*).
 
 #### Ecuación 15 — Densidad y Corrección Térmica del Diluente/Nafta (`f03e_densidad_diluente`)
-- **Nombre Científico:** **API MPMS Capítulo 11.1 / ASTM D1250** para Productos Refinados y Naftas (`f03e_densidad_diluente`, [`fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py#L254-L279)).
+- **Nombre Científico:** **API MPMS Capítulo 11.1 / ASTM D1250** para Productos Refinados y Naftas (`f03e_densidad_diluente`, [`fase3_densidad.py`](python_migration/fase3_densidad.py#L254-L279)).
 - **Fórmulas:**
   $$r\_S\_D\_ref = \frac{141.5}{r\_API\_1 + 131.5}, \qquad r\_d\_D\_ref = r\_S\_D\_ref \cdot r\_d\_W\_ref$$
   $$r\_coef\_Dil = \frac{192.4571 + 0.2438 \cdot (r\_d\_D\_ref \cdot 1000)}{(r\_d\_D\_ref \cdot 1000)^2}$$
@@ -257,10 +257,10 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 
 ---
 
-### 3.3 Fase 3b: Correlaciones PVT, Medidores de Caudal (Laminar, Wedge, Gas) y Acumulación ([`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py) y [`fase4_main.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase4_main.py))
+### 3.3 Fase 3b: Correlaciones PVT, Medidores de Caudal (Laminar, Wedge, Gas) y Acumulación ([`fase3_caudal.py`](python_migration/fase3_caudal.py) y [`fase4_main.py`](python_migration/fase4_main.py))
 
 #### Ecuación 16 — Correlaciones PVT de Standing (1947) para $R_{so}$ y $B_o$ (`f04d_condiciones_estandar`)
-- **Nombre Científico:** Correlaciones Empíricas de **M.B. Standing (1947)** para la Relación Gas Disuelto-Petróleo ($R_{so}$) y el Factor Volumétrico de Formación del Petróleo ($B_o$) (`f04d_condiciones_estandar`, [`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L304-L355)).
+- **Nombre Científico:** Correlaciones Empíricas de **M.B. Standing (1947)** para la Relación Gas Disuelto-Petróleo ($R_{so}$) y el Factor Volumétrico de Formación del Petróleo ($B_o$) (`f04d_condiciones_estandar`, [`fase3_caudal.py`](python_migration/fase3_caudal.py#L304-L355)).
 - **Fórmulas:**
   1. **Exponente de Temperatura y Gravedad API ($Y_{g,T}$):**
      $$r\_Yg\_T = 0.00091 \cdot r\_T\_Yac\_F - 0.0125 \cdot r\_API\_2$$
@@ -275,7 +275,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Propiedades → Botón PVT** (Pantalla **Cálculos de PVT**).
 
 #### Ecuación 17 — Caudal Multifásico por Elemento Laminar (Ecuación de Hagen-Poiseuille Modificada)
-- **Nombre Científico:** Ley de **Hagen-Poiseuille (1840)** para Flujo Viscoso Laminar en Haz Tubular Capilar con Polinomio Empírico de Calibración (`f04b_caudal_laminar`, [`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L44-L163)).
+- **Nombre Científico:** Ley de **Hagen-Poiseuille (1840)** para Flujo Viscoso Laminar en Haz Tubular Capilar con Polinomio Empírico de Calibración (`f04b_caudal_laminar`, [`fase3_caudal.py`](python_migration/fase3_caudal.py#L44-L163)).
 - **Fórmulas Paso a Paso:**
   1. **Parámetro Adimensional Hidro-Viscoso ($x$):**
      $$r\_x = \frac{r\_DP\_L}{r\_d\_Oil\_PT \cdot 1000 \cdot (r\_v\_oil\_medida)^2} \times 10^7$$
@@ -307,7 +307,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Parámetros y resultados en **Configuración → Datos Calibración** (Panel *Calibración Laminar*) y tabla inferior de **Inicio / Proceso**.
 
 #### Ecuación 18 — Caudal Multifásico por Medidor Tipo Cuña (Wedge Meter Líquido)
-- **Nombre Científico:** Ecuación de **Bernoulli / Norma ISO 5167-6 (Wedge Meters)** para Elemento Primario de Restricción Segmentada Circular (`f04c_caudal_wedge`, [`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L171-L296)).
+- **Nombre Científico:** Ecuación de **Bernoulli / Norma ISO 5167-6 (Wedge Meters)** para Elemento Primario de Restricción Segmentada Circular (`f04c_caudal_wedge`, [`fase3_caudal.py`](python_migration/fase3_caudal.py#L171-L296)).
 - **Fórmulas Paso a Paso:**
   1. **Geometría del Segmento Circular Abierto bajo la Cuña:**
      - Altura de abertura: $r\_z = r\_m \cdot r\_D\_Wedge$ (donde $r\_m = H/D$).
@@ -332,7 +332,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** **Configuración → Datos Calibración** (Panel *Calibración Wedge Crudo*) y **Inicio / Proceso**.
 
 #### Ecuación 19 — Caudal de Gas por Medidor Cuña Compresible (`f05e_wedge_gas`) vs. Vortex (`f04a_caudal_gas`)
-- **Nombre Científico:** Ecuación de Flujo Compresible **ISO 5167** con Factor de Expansión Adiabático $Y_1$ (`f05e_wedge_gas`, [`fase4_main.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase4_main.py#L148-L195) y `f04a_caudal_gas`, [`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L31-L36)).
+- **Nombre Científico:** Ecuación de Flujo Compresible **ISO 5167** con Factor de Expansión Adiabático $Y_1$ (`f05e_wedge_gas`, [`fase4_main.py`](python_migration/fase4_main.py#L148-L195) y `f04a_caudal_gas`, [`fase3_caudal.py`](python_migration/fase3_caudal.py#L31-L36)).
 - **Fórmulas:**
   1. **Si `b_Sw_Wedge_Gas == False` (Modo VORTEX):**
      $$r\_Q\_gas\_STD = r\_Q\_gas \cdot r\_Ee\_PT$$
@@ -347,7 +347,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Se selecciona en **Configuración → Selección Instrumentos** (*Instrumento Medidor de Gas: VORTEX vs. GAS DP/MV*), se calibra en **Datos Calibración** (*Panel Wedge Gas*) y se muestra en **Inicio / Proceso** (`FIT-03` y columna `Q GAS (MCFD)`).
 
 #### Ecuación 20 — Lógica de Decisión Automática/Manual entre Laminar y Wedge (`p04_caudal`)
-- **Nombre Científico:** Criterio de Transición de Régimen de Flujo por Número de Reynolds Crítico (`p04_caudal`, [`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L540-L601)).
+- **Nombre Científico:** Criterio de Transición de Régimen de Flujo por Número de Reynolds Crítico (`p04_caudal`, [`fase3_caudal.py`](python_migration/fase3_caudal.py#L540-L601)).
 - **Reglas de Selección:**
   1. **Modo Automático (`b_sw_AM_Laminar_Wedge_x == True`):**
      - Si `b_SEL_LAMINAR == False` (Fórmulas 5 y 6 Automáticas):
@@ -359,7 +359,7 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 - **Interfaz HMI:** Se configura en **Configuración → Selección Instrumentos → Método de Medición de Líquido** y los umbrales $r\_RE\_L\_M, r\_RE\_W\_M$ se editan en **Configuración → Propiedades** (*Número de Reynolds para Condición de Medida*). El método activo se muestra arriba a la izquierda en **Inicio / Proceso** (`Método Activo: 🌀 LAMINAR` o `🔷 WEDGE`).
 
 #### Ecuación 21 — Integración Temporal de Volúmenes, Descuento de Diluente y Proyecciones (`f04g`, `f04h`, `f04i`, `f04j`)
-- **Nombre Científico:** Integración Numérica Discreta de Euler (Suma de Riemann por Ciclo de Scan) y Proyección Lineal de Producción ([`fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py#L422-L533)).
+- **Nombre Científico:** Integración Numérica Discreta de Euler (Suma de Riemann por Ciclo de Scan) y Proyección Lineal de Producción ([`fase3_caudal.py`](python_migration/fase3_caudal.py#L422-L533)).
 - **Fórmulas:**
   1. **Caudal de Crudo Neto Instantáneo (Descontando el Diluente Inyectado):**
      $$Q\_Neto = r\_Q\_Crudo - r\_caudal\_dil\_BM$$
@@ -383,9 +383,9 @@ A continuación se documentan **todas** las ecuaciones del sistema, agrupadas po
 
 ---
 
-### 3.4 Fase 4: Balance de Masa por Dilución de Grados API y Semáforo de Error ([`fase4_main.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase4_main.py))
+### 3.4 Fase 4: Balance de Masa por Dilución de Grados API y Semáforo de Error ([`fase4_main.py`](python_migration/fase4_main.py))
 
-Implementado en `p05_main` Rungs 25–37 ([`fase4_main.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase4_main.py#L384-L530)):
+Implementado en `p05_main` Rungs 25–37 ([`fase4_main.py`](python_migration/fase4_main.py#L384-L530)):
 
 #### Ecuación 22 — Balance de Masa de Crudo Pesado Diluido con Nafta
 - **Nombre Científico:** Ley de Conservación de Masa en Mezclas Binarias de Hidrocarburos expresada en Gravedad API (**Ecuación de Dilución de Crudos Extrapesados de la Faja Petrolífera del Orinoco**).
@@ -414,10 +414,10 @@ Implementado en `p05_main` Rungs 25–37 ([`fase4_main.py`](file:///c:/xampp/htd
 
 ---
 
-### 3.5 Fase 6 y Fase 8: Lazos de Control PI/PID y Salidas Analógicas ([`fase6_pid.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase6_pid.py), [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py), [`fase8_salidas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase8_salidas.py))
+### 3.5 Fase 6 y Fase 8: Lazos de Control PI/PID y Salidas Analógicas ([`fase6_pid.py`](python_migration/fase6_pid.py), [`function_blocks.py`](python_migration/function_blocks.py), [`fase8_salidas.py`](python_migration/fase8_salidas.py))
 
 #### Ecuación 23 — Algoritmo de Control Proporcional-Integral Mejorado con Anti-Windup (`FB_PIDE`)
-- **Nombre Científico:** Controlador PI Discreto en Paralelo con Seguimiento de Modo Manual (Bumpless Transfer) y Anti-Windup por Saturación (`FB_PIDE.execute`, [`function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py#L217-L284)).
+- **Nombre Científico:** Controlador PI Discreto en Paralelo con Seguimiento de Modo Manual (Bumpless Transfer) y Anti-Windup por Saturación (`FB_PIDE.execute`, [`function_blocks.py`](python_migration/function_blocks.py#L217-L284)).
 - **Fórmulas:**
   1. **Error de Control Normalizado (% del Span de PV):**
      $$e_{\%} = \begin{cases} \frac{PV - SP}{PV_{\max} - PV_{\min}} \times 100, & \text{Acción Directa (Nivel LIC-01 / LCV-01)} \\ \frac{SP - PV}{PV_{\max} - PV_{\min}} \times 100, & \text{Acción Inversa (Presión PIC-01 / PCV-01)} \end{cases}$$
@@ -428,24 +428,24 @@ Implementado en `p05_main` Rungs 25–37 ([`fase4_main.py`](file:///c:/xampp/htd
   3. **Modos de Operación del Lazo:**
      - **Modo Override (`lazos_habilitados == False`):** Fuerza las válvulas a su posición segura (`LEVEL_PID_CV_OVERRIDE = 100%` abierta para descarga de líquido, `PRESS_PID_CV_OVERRIDE = 0%` para gas).
      - **Modo Manual (`modo == 'Manual'`):** $CV = CV_{\text{manual}}$ y el integrador sigue a la salida ($I = CV_{\text{manual}}$) para lograr transferencia sin saltos (*bumpless transfer*) al pasar a Automático.
-- **Lazos Implementados ([`fase6_pid.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase6_pid.py)):**
+- **Lazos Implementados ([`fase6_pid.py`](python_migration/fase6_pid.py)):**
   - **`LIC-01` / Válvula `LCV-01`:** Controla el nivel del separador (`r_LIT_001` o `r_nivel_aux` según `b_PID_POSIC_SW`). Salida analógica AO0 (`r_Local_2_O_Ch0Data`).
   - **`PIC-01` / Válvula `PCV-01`:** Controla la presión de gas (`r_P_Gas`) o el nivel (`r_LIT_001`) según el selector `b_Control_PID_Gas`. Salida analógica AO1 (`r_Local_2_O_Ch1Data`).
 - **Interfaz HMI:** Botones `PIC-01` y `LIC-01` en **Inicio / Proceso** y botón `Habilit./Deshab. Lazos` en la barra lateral.
 
 ---
 
-### 3.6 Fase 9: Ingeniería de Yacimientos y Productividad IPR ([`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py))
+### 3.6 Fase 9: Ingeniería de Yacimientos y Productividad IPR ([`fase9_mejora.py`](python_migration/fase9_mejora.py))
 
-Implementado en [`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py#L1-L178):
+Implementado en [`fase9_mejora.py`](python_migration/fase9_mejora.py#L1-L178):
 
 #### Ecuación 24 — Presión de Burbuja de Standing ($P_b$)
-- **Nombre Científico:** Correlación de **Standing (1947)** para Presión de Saturación / Punto de Burbujeo (`f10c_presion_burbuja`, [`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py#L51-L65)).
+- **Nombre Científico:** Correlación de **Standing (1947)** para Presión de Saturación / Punto de Burbujeo (`f10c_presion_burbuja`, [`fase9_mejora.py`](python_migration/fase9_mejora.py#L51-L65)).
 - **Fórmula:**
   $$r\_Pb\_Standing = 18.2 \cdot \left[\left(\frac{r\_Rso\_PT}{r\_SG\_Gas}\right)^{0.83} \cdot 10^{\,(0.00091 \cdot r\_T\_Yac\_F - 0.0125 \cdot r\_API\_formacion\_BM)} - 1.4\right]$$
 
 #### Ecuación 25 — Viscosidad del Crudo Muerto de Beal (1946) y Crudo Vivo de Chew-Connally (1959)
-- **Nombre Científico:** Correlación de **Beal (1946)** para Petróleo Muerto ($\mu_{od}$) y Correlación de **Chew y Connally (1959)** para Petróleo Saturado con Gas en Solución ($\mu_{ob}$) (`f10d_viscosidad_yac`, [`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py#L73-L99)).
+- **Nombre Científico:** Correlación de **Beal (1946)** para Petróleo Muerto ($\mu_{od}$) y Correlación de **Chew y Connally (1959)** para Petróleo Saturado con Gas en Solución ($\mu_{ob}$) (`f10d_viscosidad_yac`, [`fase9_mejora.py`](python_migration/fase9_mejora.py#L73-L99)).
 - **Fórmulas:**
   1. **Beal (Crudo Muerto a $T_{\text{yac}}$):**
      $$a = 10^{\,(0.43 + 8.33 / API_{\text{form}})}, \qquad r\_miu\_od = \left(0.32 + \frac{1.8 \times 10^7}{API_{\text{form}}^{4.53}}\right) \cdot \left(\frac{360}{T_{\text{yac,F}} + 200}\right)^a$$
@@ -455,7 +455,7 @@ Implementado en [`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23
      $$r\_miu\_ob = A_{\mu} \cdot \left(r\_miu\_od\right)^b$$
 
 #### Ecuación 26 — Curvas de Comportamiento de Afluencia IPR (Darcy, Vogel y Weller)
-- **Nombre Científico:** Ley Radial Estacionaria de **Darcy (1856)**, Ecuación Bifásica de **Vogel (1968)** para Yacimientos Saturados Empujados por Gas en Solución (`f10a`, `f10b`, `f10e`, [`fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py#L25-L135)).
+- **Nombre Científico:** Ley Radial Estacionaria de **Darcy (1856)**, Ecuación Bifásica de **Vogel (1968)** para Yacimientos Saturados Empujados por Gas en Solución (`f10a`, `f10b`, `f10e`, [`fase9_mejora.py`](python_migration/fase9_mejora.py#L25-L135)).
 - **Fórmulas:**
   1. **Ecuación Radial de Darcy:**
      $$r\_Q\_Darcy = \frac{0.00708 \cdot k_o \cdot h \cdot (P_r - P_{wf})}{\mu_o \cdot B_o \cdot \left[\ln(r_e / r_w) - 0.75 + S\right]}$$
@@ -690,15 +690,15 @@ Para comprobar matemáticamente cada bloque de ecuaciones sin necesidad de tener
 
 | Archivo | Rol en la Arquitectura | Fórmulas / Bloques Contenidos |
 | :--- | :--- | :--- |
-| [`python_migration/global_vars.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/global_vars.py) | Espacio de memoria global `V` y arbitraje de fuentes | Jerarquía `Manual > Modbus RTU > HART > DAQ` |
-| [`python_migration/function_blocks.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/function_blocks.py) | Bloques IEC 61131-3 | `FB_SCL`, `FB_HLL`, `FB_PIDE`, `FB_FILT_C`, `TON`, `R_TRIG`, `F_TRIG` |
-| [`python_migration/fase2_entradas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase2_entradas.py) | Adquisición y escalamiento de entradas | Ecuaciones 1 a 6 (`p01_alarmas`, `p02_lectura_ai`) |
-| [`python_migration/fase3_densidad.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_densidad.py) | Propiedades termodinámicas, densidades y viscosidades | Ecuaciones 7 a 15 (`f03a` a `f03e`) |
-| [`python_migration/fase3_caudal.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase3_caudal.py) | Caudales Laminar/Wedge/Gas, PVT Standing y Volúmenes | Ecuaciones 16 a 21 (`f04a` a `f04j`, `p04_caudal`) |
-| [`python_migration/fase4_main.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase4_main.py) | Cuña de Gas, Balance de Masa API y alarmas globales | Ecuaciones 19 y 22 (`f05e_wedge_gas`, `p05_main`) |
-| [`python_migration/fase5_prueba.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase5_prueba.py) | Máquina de estados de Prueba de Pozo | Inicio, Parada, Aborto y captura de datos (`p06_prueba`) |
-| [`python_migration/fase6_pid.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase6_pid.py) | Controladores PID de Nivel y Presión | Ecuación 23 (`p07_pid`) |
-| [`python_migration/fase8_salidas.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase8_salidas.py) | Salidas Analógicas 4–20 mA (AO0/AO1) y Digitales | Escalamiento inverso `% CV → 4000..20000 raw` (`p09_salidas`) |
-| [`python_migration/fase9_mejora.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/python_migration/fase9_mejora.py) | Productividad de Yacimiento e IPR | Ecuaciones 24 a 26 (Darcy, Vogel, Weller, Beal, Chew-Connally) |
-| [`app.py`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/app.py) y [`static/js/app.js`](file:///c:/xampp/htdocs/X4-1.1-VOXAVANZADO23102026/X4-1.1-VOX3062026%20-%20copia/X4-1.1-VOX-main/static/js/app.js) | Backend REST/WebSocket y HMI Web en Vue 3 | Todas las pantallas de usuario, gráficos y reportes Excel |
+| [`python_migration/global_vars.py`](python_migration/global_vars.py) | Espacio de memoria global `V` y arbitraje de fuentes | Jerarquía `Manual > Modbus RTU > HART > DAQ` |
+| [`python_migration/function_blocks.py`](python_migration/function_blocks.py) | Bloques IEC 61131-3 | `FB_SCL`, `FB_HLL`, `FB_PIDE`, `FB_FILT_C`, `TON`, `R_TRIG`, `F_TRIG` |
+| [`python_migration/fase2_entradas.py`](python_migration/fase2_entradas.py) | Adquisición y escalamiento de entradas | Ecuaciones 1 a 6 (`p01_alarmas`, `p02_lectura_ai`) |
+| [`python_migration/fase3_densidad.py`](python_migration/fase3_densidad.py) | Propiedades termodinámicas, densidades y viscosidades | Ecuaciones 7 a 15 (`f03a` a `f03e`) |
+| [`python_migration/fase3_caudal.py`](python_migration/fase3_caudal.py) | Caudales Laminar/Wedge/Gas, PVT Standing y Volúmenes | Ecuaciones 16 a 21 (`f04a` a `f04j`, `p04_caudal`) |
+| [`python_migration/fase4_main.py`](python_migration/fase4_main.py) | Cuña de Gas, Balance de Masa API y alarmas globales | Ecuaciones 19 y 22 (`f05e_wedge_gas`, `p05_main`) |
+| [`python_migration/fase5_prueba.py`](python_migration/fase5_prueba.py) | Máquina de estados de Prueba de Pozo | Inicio, Parada, Aborto y captura de datos (`p06_prueba`) |
+| [`python_migration/fase6_pid.py`](python_migration/fase6_pid.py) | Controladores PID de Nivel y Presión | Ecuación 23 (`p07_pid`) |
+| [`python_migration/fase8_salidas.py`](python_migration/fase8_salidas.py) | Salidas Analógicas 4–20 mA (AO0/AO1) y Digitales | Escalamiento inverso `% CV → 4000..20000 raw` (`p09_salidas`) |
+| [`python_migration/fase9_mejora.py`](python_migration/fase9_mejora.py) | Productividad de Yacimiento e IPR | Ecuaciones 24 a 26 (Darcy, Vogel, Weller, Beal, Chew-Connally) |
+| [`app.py`](app.py) y [`static/js/app.js`](static/js/app.js) | Backend REST/WebSocket y HMI Web en Vue 3 | Todas las pantallas de usuario, gráficos y reportes Excel |
 

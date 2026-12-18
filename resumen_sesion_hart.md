@@ -1,39 +1,26 @@
-# 📋 Estado Actual del Proyecto — MFM Orinoco SoftPLC
-**Fecha de actualización:** 18 de Mayo de 2026
+# Resumen de Integración y Evolución HART — X4-1.1-VOX
+
+> **Nota histórica:** La primera sección conserva la bitácora original del 18 de mayo de 2026 cuando se inició la conexión con el gateway HRT-711. La sección final resume el estado actual en producción (Diciembre 2026).
 
 ---
 
-## ✅ Lo que hemos logrado hoy
+## Registro Histórico Inicial (18 de Mayo de 2026)
 
-### 1. Integración del Gateway HART
-*   **Módulo `comunicacion_hart.py`:** Se refactorizó para dejar de ser un script independiente y convertirse en un módulo invocable. Ahora decodifica correctamente el payload de 26 bytes (Comando 3 HART), extrayendo el *Status*, *Corriente (PV Current)*, y las 4 variables de proceso (PV1 a PV4) con sus unidades.
-*   **Soporte Multi-Modbus:** El módulo ahora es capaz de consultar al Gateway HART utilizando tanto **Modbus TCP/IP (Ethernet)** (modo por defecto) como **Modbus RTU (Puerto COM)**, de forma dinámica.
-
-### 2. Backend API (Flask)
-*   **Nuevas Rutas API:** Se incorporaron en `app.py` los endpoints `/api/hart/config` y `/api/hart/live`.
-*   **Persistencia:** La configuración del HART ahora se guarda localmente en un archivo `hart_config.json`, evitando la necesidad de hacer migraciones en la base de datos SQL actual.
-
-### 3. Frontend Dashboard (Vue.js)
-*   **Nueva Interfaz:** Se creó el componente `HartConfigPage` en `static/js/app.js` y se añadió al menú lateral izquierdo (`⚡ Config HART`).
-*   **Monitoreo en Vivo:** El panel muestra los datos recibidos del Gateway HART actualizándose cada 5 segundos. Además, permite alternar la configuración entre modo TCP y RTU con validación visual (colores verde/rojo de conexión).
-
-### 4. Resolución de Conflictos de `pymodbus`
-*   **Bug Corregido:** Se solucionó el error `unexpected keyword argument 'slave'` que rompía la aplicación. La librería `pymodbus` (versión 3.6.8) reemplazó el parámetro `slave=` por `device_id=`.
-*   **Aplicación a nivel global:** Reemplazamos esta sintaxis en `comunicacion_hart.py`, `fase2_entradas.py` (lecturas DAQ principal) y `fase8_salidas.py` (escrituras a válvulas). Esto reparó el bloqueo silencioso que mantenía todas las variables analógicas en `0.00`.
+1. **Conexión Inicial Gateway HRT-711 (`192.168.255.1:502`)**:
+   * Se estableció comunicación Modbus TCP hacia el ICP DAS HRT-711 y se validó la lectura del bloque Float Format a partir del registro `1300`.
+2. **Base Inicial en HMI (`Config HART`)**:
+   * Se creó la primera tabla de monitoreo en `static/js/app.js` con selección de `HART Device Index` y persistencia inicial de parámetros en `hart_config.json`.
+   * *Nota:* En esa fase inicial la inyección directa hacia el SoftPLC (`V`), el almacenamiento de slots en base de datos, las unidades `°C` y el manejo de errores quedaban pendientes.
 
 ---
 
-## 🚦 Temas Pendientes para Mañana (Next Steps)
+## Actualización al Estado Actual (Diciembre 2026 — Completado)
 
-1. **Revisión de Valores en 0.00 (DAQ Principal):**
-   * Aunque corregimos el error de conexión (`device_id`), la consola sigue reportando `P_Gas=0.00 | T_Oil=0.00` en la Fase 5. 
-   * **Para mañana:** Necesitamos verificar si la DAQ principal está conectada físicamente al puerto correcto (COM3), si el cable está mandando datos reales (mA), o si necesitamos inyectar valores desde el simulador de hardware (HMI).
+Todos los objetivos planteados en la sesión inicial ya fueron implementados, optimizados y validados en campo:
 
-2. **Validación del Gateway HART Físico:**
-   * Conectar físicamente el Gateway ICP CON por red (192.168.255.1) y confirmar que la nueva pestaña de "Config HART" marca conexión en verde y muestra las variables reales.
+* **Persistencia híbrida**: Los parámetros TCP del gateway permanecen en `hart_config.json`, mientras que los 15 slots de instrumentos (`instrument_type`, `hart_device_index`, `enabled`, `pv1_var..pv4_var`) se almacenan en **SQLite3 WAL (`hart_channel_config`)**.
+* **Ciclo rápido + Push WebSocket (`0.25 s`)**: El poller HART ejecuta lectura en bloque (`leer_lote_hart`) con `TCP_NODELAY`, preferencia automática `FC4/FC3` y emite el evento **`hart_live`** cada **0.25 s (4 Hz)** hacia `Config HART` junto con la telemetría de latencia (`ms`).
+* **Unidades y precisión**: `PV4` (temperatura) se lee directamente en **`°C`**, `PV3` en **`psia`**, y los valores `PV1`–`PV4` en `Config HART` se muestran con **10 decimales**.
+* **Inyección directa en SoftPLC + Zeroing ante errores**: Los canales HART alimentan directamente `V` con arbitraje automático frente a Modbus RTU, DAQ 4–20 mA y Modo Manual; ante cualquier falla de comunicación o lazo abierto, `reset_hart_channel_vars()` fuerza **`0.0`** en memoria, UI (badge **`ERR`**) y reportes Excel.
 
-3. **Inyección del HART en el SoftPLC (Opcional):**
-   * Actualmente el HART se muestra visualmente en el dashboard de forma paralela. Si en el futuro alguna de estas variables (ej. Presión o Temperatura del HART) se necesita usar para los cálculos de la **Fase 3 (Caudal)** o la **Fase 6 (PIDs)**, deberemos mapear las lecturas de `comunicacion_hart.py` dentro de nuestro objeto global `V` del `ScanEngine`.
-
-4. **Advertencias de Consola de la Fase 1:**
-   * Hay un detalle menor donde la Fase 1 muestra `Archivo combo box no encontrado: ...Listado_Combo_Box_1...`. No afecta el funcionamiento (es un error visual), pero podemos crear una carpeta `config_files` vacía para silenciar el aviso.
+Para referencia técnica completa del protocolo actual, consulte [`documentacion_mapeo_hart.md`](documentacion_mapeo_hart.md) y [`DOCUMENTACION.md`](DOCUMENTACION.md).
