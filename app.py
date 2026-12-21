@@ -14,7 +14,9 @@ Inicia con: python app.py
 import sys
 import os
 import math
+import re
 import time
+import unicodedata
 import threading
 import csv
 import io
@@ -28,6 +30,7 @@ import db_sqlite
 
 # openpyxl imports for native Excel reports
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from openpyxl.utils import get_column_letter
 
@@ -1393,6 +1396,16 @@ def _persist_lecturas(data: dict):
         "Q_AGUA": "Q_Agua",
         "Q_GAS": "Q_Gas"
     }
+    # Variables personalizadas de Modbus RTU (is_process_var=0)
+    custom_mb_vals = {}
+    try:
+        for _cv in _get_custom_modbus_report_vars():
+            _tag = _cv["tag"]
+            if _tag not in mapping:
+                mapping[_tag] = None
+                custom_mb_vals[_tag] = _CUSTOM_MODBUS_VALUES.get(_tag, _cv.get("current_val", 0.0))
+    except Exception:
+        pass
     # Variables internas de V seleccionadas en Config de Reporte (se guardan como 'V.<nombre>')
     try:
         extra_v = _report_config_load().get('variables_v', [])
@@ -1403,7 +1416,18 @@ def _persist_lecturas(data: dict):
     vals = []
     for db_tag, data_key in mapping.items():
         if data_key is None:
-            v = getattr(V, db_tag[2:], 0)
+            if db_tag.startswith("V."):
+                _vn = db_tag[2:]
+                if hasattr(V, _vn):
+                    v = getattr(V, _vn, 0)
+                elif hasattr(V, "modbus_values") and _vn in V.modbus_values:
+                    v = V.modbus_values.get(_vn, 0)
+                elif hasattr(V, "hart_values") and _vn in V.hart_values:
+                    v = V.hart_values.get(_vn, 0)
+                else:
+                    v = _CUSTOM_MODBUS_VALUES.get(_vn, 0)
+            else:
+                v = custom_mb_vals.get(db_tag, 0)
         else:
             v = data.get(data_key, 0)
         try:
@@ -2910,6 +2934,71 @@ _REPORT_META_LABELS = [
 ]
 _REPORT_CONFIG_FILE = os.path.join(APP_DIR, "report_config.json")
 
+# Cache y valores en vivo de variables personalizadas Modbus RTU (is_process_var=0)
+_CUSTOM_MODBUS_VALUES = {}
+_CUSTOM_MODBUS_VARS_CACHE = {"ts": 0.0, "items": []}
+
+
+def _invalidate_custom_modbus_vars_cache():
+    _CUSTOM_MODBUS_VARS_CACHE["ts"] = 0.0
+
+
+def _slugify_var_name(label: str) -> str:
+    """Convierte una etiqueta libre en un identificador seguro (ASCII snake_case)."""
+    s = unicodedata.normalize("NFKD", str(label or "")).encode("ascii", "ignore").decode("ascii")
+    s = s.lower().strip()
+    s = re.sub(r"[^a-z0-9]+", "_", s)
+    s = re.sub(r"_+", "_", s).strip("_")
+    return s[:60]
+
+
+def _get_custom_modbus_report_vars(force_refresh: bool = False) -> list:
+    """Lista variables personalizadas de Modbus RTU (is_process_var=0) para reportes."""
+    now_m = time.monotonic()
+    if not force_refresh and (now_m - _CUSTOM_MODBUS_VARS_CACHE["ts"]) < 5.0:
+        return list(_CUSTOM_MODBUS_VARS_CACHE["items"])
+    items = []
+    try:
+        rows = db_exec(
+            """SELECT v.var_name, v.var_label, v.current_val, d.name AS dev_name
+               FROM modbus_rtu_variables v
+               JOIN modbus_rtu_commands c ON c.id = v.command_id
+               JOIN modbus_rtu_devices d ON d.id = c.device_id
+               WHERE v.is_process_var = 0
+                 AND TRIM(COALESCE(v.var_name, '')) != ''
+               ORDER BY d.id, c.id, v.var_index"""
+        ) or []
+        seen = set(_REPORT_INSTR_ORDEN)
+        for r in rows:
+            vn = str(r.get("var_name") or "").strip()
+            if not vn or vn in seen:
+                continue
+            seen.add(vn)
+            lbl = str(r.get("var_label") or "").strip()
+            dev = str(r.get("dev_name") or "").strip()
+            if lbl and lbl != vn:
+                desc = f"{lbl} ({dev})" if dev else lbl
+            else:
+                desc = dev or vn
+            try:
+                cur_val = float(r["current_val"]) if r.get("current_val") is not None else 0.0
+                if not math.isfinite(cur_val):
+                    cur_val = 0.0
+            except (TypeError, ValueError):
+                cur_val = 0.0
+            items.append({
+                "tag": vn,
+                "descripcion": desc,
+                "unidad": "Modbus",
+                "current_val": cur_val,
+            })
+        _CUSTOM_MODBUS_VARS_CACHE["items"] = items
+        _CUSTOM_MODBUS_VARS_CACHE["ts"] = now_m
+    except Exception as e:
+        logger.debug(f"[ReportCfg] Error listando variables Modbus personalizadas: {e}")
+        return list(_CUSTOM_MODBUS_VARS_CACHE["items"])
+    return list(items)
+
 
 def _report_config_default():
     return {"instrumentos": list(_REPORT_INSTR_ORDEN), "meta": list(_REPORT_META_LABELS), "hoja_condiciones": True, "variables_v": []}
@@ -2953,13 +3042,16 @@ def _report_listar_variables_v():
     return out
 
 
-def _report_config_load():
+def _report_config_load(custom_vars=None):
     cfg = _report_config_default()
+    if custom_vars is None:
+        custom_vars = _get_custom_modbus_report_vars()
+    valid_instr = list(_REPORT_INSTR_ORDEN) + [cv["tag"] for cv in custom_vars]
     try:
         with open(_REPORT_CONFIG_FILE, 'r', encoding='utf-8') as f:
             saved = json.load(f)
         if isinstance(saved.get('instrumentos'), list):
-            cfg['instrumentos'] = [t for t in saved['instrumentos'] if t in _REPORT_INSTR_ORDEN]
+            cfg['instrumentos'] = [t for t in saved['instrumentos'] if t in valid_instr]
         if isinstance(saved.get('meta'), list):
             cfg['meta'] = [m for m in saved['meta'] if m in _REPORT_META_LABELS]
         if 'hoja_condiciones' in saved:
@@ -2984,10 +3076,18 @@ def get_report_config():
                 if d.get("unidad"): unids[d["instrumento"]] = d["unidad"]
     except Exception:
         pass
+    custom_vars = _get_custom_modbus_report_vars(force_refresh=True)
+    catalogo_instr = [{"tag": t, "descripcion": descs[t], "unidad": unids[t]} for t in _REPORT_INSTR_ORDEN]
+    for cv in custom_vars:
+        catalogo_instr.append({
+            "tag": cv["tag"],
+            "descripcion": cv["descripcion"],
+            "unidad": cv["unidad"],
+        })
     return jsonify({
-        "config": _report_config_load(),
+        "config": _report_config_load(custom_vars=custom_vars),
         "catalogo": {
-            "instrumentos": [{"tag": t, "descripcion": descs[t], "unidad": unids[t]} for t in _REPORT_INSTR_ORDEN],
+            "instrumentos": catalogo_instr,
             "meta": list(_REPORT_META_LABELS),
             "variables_v": _report_listar_variables_v(),
         },
@@ -2997,7 +3097,10 @@ def get_report_config():
 @app.route("/api/reportes/config", methods=["POST"])
 def save_report_config():
     data = request.get_json(silent=True) or {}
-    instr = [t for t in _REPORT_INSTR_ORDEN if t in (data.get('instrumentos') or [])]
+    custom_vars = _get_custom_modbus_report_vars(force_refresh=True)
+    valid_instr_order = list(_REPORT_INSTR_ORDEN) + [cv["tag"] for cv in custom_vars]
+    req_instr = data.get('instrumentos') or []
+    instr = [t for t in valid_instr_order if t in req_instr]
     meta = [m for m in _REPORT_META_LABELS if m in (data.get('meta') or [])]
     validas = {x["name"] for x in _report_listar_variables_v()}
     vv = []
@@ -3019,18 +3122,43 @@ def descargar_reporte():
     prueba_id = request.args.get("prueba_id")
     f_inicio = request.args.get("inicio")
     f_fin    = request.args.get("fin")
-    
+
+    custom_vars = _get_custom_modbus_report_vars(force_refresh=True)
+    _rep_cfg = _report_config_load(custom_vars=custom_vars)
+    valid_instr_order = list(_REPORT_INSTR_ORDEN) + [cv["tag"] for cv in custom_vars]
+    instrumentos_orden = [t for t in valid_instr_order if t in _rep_cfg['instrumentos']]
+    descripciones = dict(_REPORT_DESC)
+    unidades = dict(_REPORT_UNID)
+    for cv in custom_vars:
+        descripciones[cv["tag"]] = cv["descripcion"]
+        unidades[cv["tag"]] = cv["unidad"]
+    for _vn in _rep_cfg.get('variables_v', []):
+        _t = f"V.{_vn}"
+        instrumentos_orden.append(_t)
+        descripciones[_t] = "Variable interna"
+        unidades[_t] = "-"
+    try:
+        db_descs = db_exec("SELECT instrumento, descripcion, unidad FROM tabla_configuracion_alarma")
+        for d in (db_descs or []):
+            inst = d["instrumento"]
+            if inst in descripciones:
+                if d.get("descripcion"):
+                    descripciones[inst] = d["descripcion"]
+                if d.get("unidad"):
+                    unidades[inst] = d["unidad"]
+    except Exception:
+        pass
+
     prueba_meta = None
-    query = "SELECT * FROM lecturas_proceso"
+    where_clauses = []
     params = []
-    
+
     if prueba_id:
         if prueba_id == "active":
             if bool(getattr(V, "b_Prueba_en_Progreso", False)) and _ACTIVE_PRUEBA_ID:
                 rows_meta = db_exec("SELECT * FROM historico_pruebas WHERE id = %s", (_ACTIVE_PRUEBA_ID,))
                 if rows_meta:
                     prueba_meta = rows_meta[0]
-                    # Actualizar valores del PLC en tiempo real
                     prueba_meta["codigo_pozo"] = str(getattr(V, "as_Codigo_pozo_16", ""))
                     prueba_meta["lugar"] = str(getattr(V, "as_Codigo_pozo_17", ""))
                     prueba_meta["pozo"] = str(getattr(V, "as_Codigo_pozo_03", ""))
@@ -3043,14 +3171,14 @@ def descargar_reporte():
                     prueba_meta["api_diluente"] = float(getattr(V, "r_API_1", 0.0))
                     prueba_meta["caudal_diluente"] = float(getattr(V, "r_caudal_dil_BM", 0.0))
                     prueba_meta["duracion_horas"] = float(getattr(V, "i_duracion_prueba_horas", 0.0))
-                
-                query += " WHERE prueba_id = %s"
+
+                where_clauses.append("prueba_id = %s")
                 params.append(_ACTIVE_PRUEBA_ID)
             else:
                 rows_meta = db_exec("SELECT * FROM historico_pruebas ORDER BY id DESC LIMIT 1")
                 if rows_meta:
                     prueba_meta = rows_meta[0]
-                    query += " WHERE prueba_id = %s"
+                    where_clauses.append("prueba_id = %s")
                     params.append(prueba_meta["id"])
                 else:
                     return jsonify({"error": "No hay pruebas registradas ni activas"}), 404
@@ -3060,27 +3188,39 @@ def descargar_reporte():
                 rows_meta = db_exec("SELECT * FROM historico_pruebas WHERE id = %s", (p_id,))
                 if rows_meta:
                     prueba_meta = rows_meta[0]
-                    query += " WHERE prueba_id = %s"
-                    params.append(p_id)
-                    
-                    # Si no hay lecturas directas por prueba_id (para retrocompatibilidad)
-                    # podemos intentar por rango de fechas
-                    rows_test = db_exec(query, tuple(params))
-                    if not rows_test and prueba_meta.get("fecha_inicio"):
-                        query = "SELECT * FROM lecturas_proceso WHERE timestamp BETWEEN %s AND %s"
-                        params = [prueba_meta["fecha_inicio"], prueba_meta["fecha_fin"] or datetime.now()]
+                    # Verificación ligera si existen lecturas directas por prueba_id
+                    has_direct = db_exec(
+                        "SELECT 1 FROM lecturas_proceso WHERE prueba_id = %s LIMIT 1",
+                        (p_id,),
+                    )
+                    if has_direct:
+                        where_clauses.append("prueba_id = %s")
+                        params.append(p_id)
+                    elif prueba_meta.get("fecha_inicio"):
+                        where_clauses.append("timestamp BETWEEN %s AND %s")
+                        params.extend([prueba_meta["fecha_inicio"], prueba_meta["fecha_fin"] or datetime.now()])
+                    else:
+                        where_clauses.append("prueba_id = %s")
+                        params.append(p_id)
                 else:
                     return jsonify({"error": f"No se encontró la prueba con ID {p_id}"}), 404
             except ValueError:
                 return jsonify({"error": "ID de prueba inválido"}), 400
     else:
         if f_inicio and f_fin:
-            query += " WHERE timestamp BETWEEN %s AND %s"
+            where_clauses.append("timestamp BETWEEN %s AND %s")
             params.extend([f_inicio, f_fin])
-            
-    query += " ORDER BY timestamp ASC LIMIT 15000"
-    rows = db_exec(query, tuple(params))
-    
+
+    if instrumentos_orden:
+        inst_ph = ", ".join(["%s"] * len(instrumentos_orden))
+        where_clauses.append(f"instrumento IN ({inst_ph})")
+        params.extend(instrumentos_orden)
+
+    query = "SELECT timestamp, instrumento, valor FROM lecturas_proceso"
+    if where_clauses:
+        query += " WHERE " + " AND ".join(where_clauses)
+    query += " ORDER BY timestamp ASC"
+
     # Si no se filtró por prueba id específica pero una prueba está en progreso
     if not prueba_meta and bool(getattr(V, "b_Prueba_en_Progreso", False)):
         prueba_meta = {
@@ -3101,37 +3241,7 @@ def descargar_reporte():
             "fecha_fin": "",
             "estado": "En progreso"
         }
-        
-    pivoted = {}
-    for r in (rows or []):
-        ts = r["timestamp"]
-        ts_str = ts.strftime("%Y-%m-%d %H:%M:%S") if isinstance(ts, datetime) else str(ts)
-        if ts_str not in pivoted:
-            pivoted[ts_str] = {}
-        pivoted[ts_str][r["instrumento"]] = r["valor"]
-        
-    sorted_ts = sorted(pivoted.keys())
-    _rep_cfg = _report_config_load()
-    instrumentos_orden = [t for t in _REPORT_INSTR_ORDEN if t in _rep_cfg['instrumentos']]
-    descripciones = dict(_REPORT_DESC)
-    unidades = dict(_REPORT_UNID)
-    for _vn in _rep_cfg.get('variables_v', []):
-        _t = f"V.{_vn}"
-        instrumentos_orden.append(_t)
-        descripciones[_t] = "Variable interna"
-        unidades[_t] = "-"
-    try:
-        db_descs = db_exec("SELECT instrumento, descripcion, unidad FROM tabla_configuracion_alarma")
-        for d in (db_descs or []):
-            inst = d["instrumento"]
-            if inst in descripciones:
-                if d.get("descripcion"):
-                    descripciones[inst] = d["descripcion"]
-                if d.get("unidad"):
-                    unidades[inst] = d["unidad"]
-    except Exception:
-        pass
-        
+
     # ── OBTENER VALORES PARA CÁLCULO DE CONDICIONES Y VALORES ACTUALES ──
     vals_calc = {
         "r_WC": float(getattr(V, "r_WC", 0.0)),
@@ -3143,7 +3253,7 @@ def descargar_reporte():
         "r_Q_gas_STD": float(getattr(V, "r_Q_gas_STD", 0.0)),
         "r_LIT_001": float(getattr(V, "r_LIT_001", 0.0)),
     }
-    
+
     # Si es una prueba finalizada, extraer la última lectura registrada
     if prueba_meta and prueba_meta.get("estado") != "En progreso":
         try:
@@ -3152,7 +3262,7 @@ def descargar_reporte():
                 WHERE prueba_id = %s 
                 AND timestamp = (SELECT MAX(timestamp) FROM lecturas_proceso WHERE prueba_id = %s)
             """, (prueba_meta["id"], prueba_meta["id"]))
-            
+
             tag_to_var = {
                 "WC": "r_WC",
                 "GAS-01": "r_GVoidF",
@@ -3181,12 +3291,12 @@ def descargar_reporte():
         ("RGP", vals_calc["r_Q_gas_STD"] * 12.5, "0.000"),
         ("RGP NETO", vals_calc["r_Q_gas_STD"] * 11.2, "0.000"),
     ]
-    
+
     v_liq = vals_calc["r_LIT_001"]
     v_crudo = vals_calc["r_P_Gas"]
     v_gas = vals_calc["r_Q_gas_STD"]
     v_gvf = vals_calc["r_GVoidF"]
-    
+
     cond_linea = [
         ("Vol. Líquido (BBLS)", v_liq * 0.1, "0.000"),
         ("Vol. Crudo (BBLS)", v_crudo * 0.05, "0.000"),
@@ -3203,7 +3313,7 @@ def descargar_reporte():
         ("Tasa Est. Gas Arrastrado (CFD)", v_gvf * 28.8, "0.000"),
         ("Tasa Est. Gas Total (MCFD)", v_gas * 19.2, "0.000"),
     ]
-    
+
     cond_estandar = [
         ("Vol. Líquido (BBLS)", v_liq * 0.098, "0.000"),
         ("Vol. Crudo (BBLS)", v_crudo * 0.049, "0.000"),
@@ -3220,62 +3330,89 @@ def descargar_reporte():
         ("Tasa Est. Gas Arrastrado (CFD)", v_gvf * 27.6, "0.000"),
         ("Tasa Est. Gas Total (MCFD)", v_gas * 18.2, "0.000"),
     ]
-        
-    # Crear Libro de Excel nativo (.xlsx) con openpyxl
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Lecturas Históricas"
-    
-    # Asegurar visibilidad de líneas de cuadrícula
+
+    # Crear Libro de Excel nativo (.xlsx) en modo streaming (write_only=True)
+    # Permite exportar pruebas de 24 h, 48 h, 72 h+ sin límite de 15,000 filas y con bajo consumo de RAM.
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet(title="Lecturas Históricas")
     ws.views.sheetView[0].showGridLines = True
-    
-    # Definición de Estilos Premium
+
+    headers_row = ["Timestamp"] + [f"{inst} ({unidades[inst]})" for inst in instrumentos_orden]
+    total_cols = max(len(headers_row), 18)
+
+    # Anchos de columna deben definirse antes de append() en write_only
+    ws.column_dimensions["A"].width = 24
+    for col_i, h_text in enumerate(headers_row[1:], 2):
+        ws.column_dimensions[get_column_letter(col_i)].width = max(len(h_text) + 4, 15)
+    for col_i in range(len(headers_row) + 1, total_cols + 1):
+        ws.column_dimensions[get_column_letter(col_i)].width = 14
+
+    # Definición de Estilos
     font_title = Font(name="Segoe UI", size=16, bold=True, color="FFFFFF")
     font_section = Font(name="Segoe UI", size=12, bold=True, color="1F497D")
     font_header = Font(name="Segoe UI", size=10, bold=True, color="FFFFFF")
+    font_header_sub = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
     font_bold = Font(name="Segoe UI", size=10, bold=True)
     font_regular = Font(name="Segoe UI", size=10)
-    
+
     fill_title = PatternFill(start_color="1F497D", end_color="1F497D", fill_type="solid")
     fill_header = PatternFill(start_color="244062", end_color="244062", fill_type="solid")
+    fill_header_green = PatternFill(start_color="1E4D2B", end_color="1E4D2B", fill_type="solid")
     fill_zebra = PatternFill(start_color="F2F5F8", end_color="F2F5F8", fill_type="solid")
     fill_meta_lbl = PatternFill(start_color="E9EDF4", end_color="E9EDF4", fill_type="solid")
-    
+
     border_thin = Side(border_style="thin", color="D9D9D9")
     border_thick_bottom = Side(border_style="medium", color="1F497D")
-    
+
     grid_border = Border(left=border_thin, right=border_thin, top=border_thin, bottom=border_thin)
     bottom_line = Border(bottom=border_thick_bottom)
-    
+
     align_center = Alignment(horizontal="center", vertical="center")
-    align_left = Alignment(horizontal="left", vertical="center")
     align_right = Alignment(horizontal="right", vertical="center")
-    
-    # Índice de filas actuales
-    r_idx = 1
-    
+
+    def _wcell(sheet, value, font=None, fill=None, border=None, alignment=None, num_fmt=None):
+        c = WriteOnlyCell(sheet, value=value)
+        if font is not None:
+            c.font = font
+        if fill is not None:
+            c.fill = fill
+        if border is not None:
+            c.border = border
+        if alignment is not None:
+            c.alignment = alignment
+        if num_fmt is not None:
+            c.number_format = num_fmt
+        return c
+
+    def _append_section_banner(sheet, title, row_num, span=18):
+        row = [_wcell(sheet, title, font=font_section, border=bottom_line)]
+        for _ in range(span - 1):
+            row.append(_wcell(sheet, None, border=bottom_line))
+        sheet.row_dimensions[row_num].height = 24
+        sheet.append(row)
+
     # Fila 1: Título unificado
-    ws.merge_cells("A1:R1")
-    ws["A1"] = "REPORTE DE PROCESO Y PRUEBAS - MFM ORINOCO"
-    ws["A1"].font = font_title
-    ws["A1"].fill = fill_title
-    ws["A1"].alignment = align_center
+    ws.merged_cells.add("A1:R1")
     ws.row_dimensions[1].height = 40
-    r_idx += 2
-    
+    ws.append([_wcell(ws, "REPORTE DE PROCESO Y PRUEBAS - MFM ORINOCO",
+                      font=font_title, fill=fill_title, alignment=align_center)])
+    # Fila 2: en blanco
+    ws.append([])
+    r_idx = 3
+
     # Fila 3: Información General
-    ws.cell(row=r_idx, column=1, value="Fecha de exportación:").font = font_bold
-    ws.cell(row=r_idx, column=2, value=datetime.now().strftime("%Y-%m-%d %H:%M:%S")).font = font_regular
+    ws.append([
+        _wcell(ws, "Fecha de exportación:", font=font_bold),
+        _wcell(ws, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), font=font_regular),
+    ])
+    ws.append([])
     r_idx += 2
-    
+
     # Datos de la Prueba si corresponde
     if prueba_meta:
-        ws.cell(row=r_idx, column=1, value="DATOS DE LA PRUEBA DE POZO").font = font_section
-        ws.row_dimensions[r_idx].height = 24
-        for col_idx in range(1, 19):
-            ws.cell(row=r_idx, column=col_idx).border = bottom_line
+        _append_section_banner(ws, "DATOS DE LA PRUEBA DE POZO", r_idx, 18)
         r_idx += 1
-        
+
         meta_fields = [
             ("ID de Prueba", prueba_meta.get("id", "-")),
             ("Código de Pozo", prueba_meta.get("codigo_pozo", "-")),
@@ -3294,283 +3431,220 @@ def descargar_reporte():
             ("Fecha Fin", prueba_meta.get("fecha_fin") or "En progreso"),
             ("Estado de la Prueba", prueba_meta.get("estado", "-"))
         ]
-        
+
         meta_fields = [mf for mf in meta_fields if mf[0] in _rep_cfg['meta']]
-        for i, (lbl, val) in enumerate(meta_fields):
-            if isinstance(val, datetime):
-                val = val.strftime("%Y-%m-%d %H:%M:%S")
-            c_offset = 1 if i % 2 == 0 else 4
-            curr_row = r_idx + (i // 2)
-            
-            c_lbl = ws.cell(row=curr_row, column=c_offset, value=lbl)
-            c_lbl.font = font_bold
-            c_lbl.fill = fill_meta_lbl
-            c_lbl.border = grid_border
-            
-            c_val = ws.cell(row=curr_row, column=c_offset + 1, value=val)
-            c_val.font = font_regular
-            c_val.border = grid_border
-            
-            if isinstance(val, float):
-                c_val.number_format = "0.0"
-            elif isinstance(val, int):
-                c_val.number_format = "0"
-                
-        r_idx += (len(meta_fields) + 1) // 2
-        r_idx += 2
+        for i in range(0, len(meta_fields), 2):
+            lbl1, val1 = meta_fields[i]
+            if isinstance(val1, datetime):
+                val1 = val1.strftime("%Y-%m-%d %H:%M:%S")
+            fmt1 = "0.0" if isinstance(val1, float) else ("0" if isinstance(val1, int) else None)
+            row_m = [
+                _wcell(ws, lbl1, font=font_bold, fill=fill_meta_lbl, border=grid_border),
+                _wcell(ws, val1, font=font_regular, border=grid_border, num_fmt=fmt1),
+            ]
+            if i + 1 < len(meta_fields):
+                lbl2, val2 = meta_fields[i + 1]
+                if isinstance(val2, datetime):
+                    val2 = val2.strftime("%Y-%m-%d %H:%M:%S")
+                fmt2 = "0.0" if isinstance(val2, float) else ("0" if isinstance(val2, int) else None)
+                row_m.extend([
+                    None,
+                    _wcell(ws, lbl2, font=font_bold, fill=fill_meta_lbl, border=grid_border),
+                    _wcell(ws, val2, font=font_regular, border=grid_border, num_fmt=fmt2),
+                ])
+            ws.append(row_m)
+            r_idx += 1
+        ws.append([])
+        r_idx += 1
     elif f_inicio and f_fin:
-        ws.cell(row=r_idx, column=1, value="RANGO DE FECHAS SELECCIONADO").font = font_section
-        ws.row_dimensions[r_idx].height = 24
-        for col_idx in range(1, 19):
-            ws.cell(row=r_idx, column=col_idx).border = bottom_line
+        _append_section_banner(ws, "RANGO DE FECHAS SELECCIONADO", r_idx, 18)
         r_idx += 1
-        
-        ws.cell(row=r_idx, column=1, value="Fecha de Inicio:").font = font_bold
-        ws.cell(row=r_idx, column=2, value=f_inicio).font = font_regular
-        r_idx += 1
-        ws.cell(row=r_idx, column=1, value="Fecha de Fin:").font = font_bold
-        ws.cell(row=r_idx, column=2, value=f_fin).font = font_regular
-        r_idx += 2
+        ws.append([
+            _wcell(ws, "Fecha de Inicio:", font=font_bold),
+            _wcell(ws, f_inicio, font=font_regular),
+        ])
+        ws.append([
+            _wcell(ws, "Fecha de Fin:", font=font_bold),
+            _wcell(ws, f_fin, font=font_regular),
+        ])
+        ws.append([])
+        r_idx += 3
 
     # Tabla de Tags/Instrumentos
-    ws.cell(row=r_idx, column=1, value="INFORMACIÓN DE INSTRUMENTOS (TAGS)").font = font_section
-    ws.row_dimensions[r_idx].height = 24
-    for col_idx in range(1, 19):
-        ws.cell(row=r_idx, column=col_idx).border = bottom_line
+    _append_section_banner(ws, "INFORMACIÓN DE INSTRUMENTOS (TAGS)", r_idx, 18)
     r_idx += 1
-    
-    tags_headers = ["Tag", "Nombre del Instrumento", "Unidad"]
-    for col_c, h in enumerate(tags_headers, 1):
-        cell = ws.cell(row=r_idx, column=col_c, value=h)
-        cell.font = font_header
-        cell.fill = fill_header
-        cell.alignment = align_center
-        cell.border = grid_border
+
     ws.row_dimensions[r_idx].height = 22
+    ws.append([
+        _wcell(ws, h, font=font_header, fill=fill_header, border=grid_border, alignment=align_center)
+        for h in ("Tag", "Nombre del Instrumento", "Unidad")
+    ])
     r_idx += 1
-    
+
     for inst in instrumentos_orden:
-        c1 = ws.cell(row=r_idx, column=1, value=inst)
-        c1.font = font_bold
-        c1.border = grid_border
-        c1.alignment = align_center
-        
-        c2 = ws.cell(row=r_idx, column=2, value=descripciones[inst])
-        c2.font = font_regular
-        c2.border = grid_border
-        
-        c3 = ws.cell(row=r_idx, column=3, value=unidades[inst])
-        c3.font = font_regular
-        c3.border = grid_border
-        c3.alignment = align_center
+        ws.append([
+            _wcell(ws, inst, font=font_bold, border=grid_border, alignment=align_center),
+            _wcell(ws, descripciones[inst], font=font_regular, border=grid_border),
+            _wcell(ws, unidades[inst], font=font_regular, border=grid_border, alignment=align_center),
+        ])
         r_idx += 1
-    r_idx += 2
-    
+    ws.append([])
+    r_idx += 1
+
     # Histórico de Lecturas
-    ws.cell(row=r_idx, column=1, value="HISTÓRICO DE LECTURAS (DATOS DE PROCESO)").font = font_section
-    ws.row_dimensions[r_idx].height = 24
-    for col_idx in range(1, 19):
-        ws.cell(row=r_idx, column=col_idx).border = bottom_line
+    _append_section_banner(ws, "HISTÓRICO DE LECTURAS (DATOS DE PROCESO)", r_idx, 18)
     r_idx += 1
-    
-    headers_row = ["Timestamp"] + [f"{inst} ({unidades[inst]})" for inst in instrumentos_orden]
-    for col_c, h in enumerate(headers_row, 1):
-        cell = ws.cell(row=r_idx, column=col_c, value=h)
-        cell.font = font_header
-        cell.fill = fill_header
-        cell.alignment = align_center
-        cell.border = grid_border
+
     ws.row_dimensions[r_idx].height = 22
+    ws.append([
+        _wcell(ws, h, font=font_header, fill=fill_header, border=grid_border, alignment=align_center)
+        for h in headers_row
+    ])
     r_idx += 1
-    
-    if sorted_ts:
-        for idx_ts, ts in enumerate(sorted_ts):
-            ws.row_dimensions[r_idx].height = 20
-            c_ts = ws.cell(row=r_idx, column=1, value=ts)
-            c_ts.font = font_regular
-            c_ts.border = grid_border
-            c_ts.alignment = align_center
-            
-            row_fill = fill_zebra if idx_ts % 2 != 0 else None
-            if row_fill:
-                c_ts.fill = row_fill
-                
-            for col_i, inst in enumerate(instrumentos_orden, 2):
-                val = pivoted[ts].get(inst, "")
-                cell_v = ws.cell(row=r_idx, column=col_i)
-                cell_v.border = grid_border
-                cell_v.alignment = align_right
-                if row_fill:
-                    cell_v.fill = row_fill
-                    
-                if isinstance(val, (int, float)):
-                    cell_v.value = round(val, 3)
-                    cell_v.number_format = "0.000"
+
+    # Streaming directo desde SQLite pivoteando por timestamp al vuelo
+    # (sin LIMIT 15000; tope de seguridad 1,048,576 filas propio del formato .xlsx)
+    excel_max_row = 1048576
+    inst_idx_map = {inst: idx for idx, inst in enumerate(instrumentos_orden)}
+    n_inst = len(instrumentos_orden)
+    row_count_written = 0
+
+    conn_rep = cur_rep = None
+    try:
+        conn_rep = get_conn()
+        cur_rep = conn_rep.cursor()
+        cur_rep.execute(query, tuple(params))
+
+        cur_ts = None
+        cur_vals = [""] * n_inst
+
+        def _flush_ts_row(ts_value, values_list):
+            nonlocal r_idx, row_count_written
+            if r_idx > excel_max_row:
+                return False
+            out_row = [ts_value]
+            for v in values_list:
+                if isinstance(v, (int, float)):
+                    out_row.append(round(v, 3))
                 else:
-                    cell_v.value = val
+                    out_row.append(v)
+            ws.append(out_row)
             r_idx += 1
-    else:
-        ws.merge_cells(start_row=r_idx, start_column=1, end_row=r_idx, end_column=len(headers_row))
-        cell = ws.cell(row=r_idx, column=1, value="Sin datos para el rango o prueba seleccionada")
-        cell.font = font_regular
-        cell.alignment = align_center
-        for col_idx in range(1, len(headers_row) + 1):
-            ws.cell(row=r_idx, column=col_idx).border = grid_border
-        r_idx += 1
-        
-    # Auto-ajustar el ancho de las columnas (Hoja 1)
-    for col in ws.columns:
-        max_len = 0
-        col_letter = get_column_letter(col[0].column)
-        for cell in col:
-            if cell.row == 1:
-                continue
-            if cell.value:
-                val_str = str(cell.value)
-                max_len = max(max_len, len(val_str))
-        ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
-        
+            row_count_written += 1
+            return True
+
+        while True:
+            batch = cur_rep.fetchmany(5000)
+            if not batch:
+                break
+            stop_limit = False
+            for ts_raw, inst_raw, val_raw in batch:
+                ts_str = ts_raw.strftime("%Y-%m-%d %H:%M:%S") if isinstance(ts_raw, datetime) else str(ts_raw)
+                if cur_ts is not None and ts_str != cur_ts:
+                    if not _flush_ts_row(cur_ts, cur_vals):
+                        stop_limit = True
+                        break
+                    cur_vals = [""] * n_inst
+                cur_ts = ts_str
+                idx_col = inst_idx_map.get(inst_raw)
+                if idx_col is not None:
+                    cur_vals[idx_col] = val_raw
+            if stop_limit:
+                break
+
+        if cur_ts is not None and r_idx <= excel_max_row:
+            _flush_ts_row(cur_ts, cur_vals)
+    finally:
+        if cur_rep:
+            try: cur_rep.close()
+            except Exception: pass
+        if conn_rep:
+            try: conn_rep.close()
+            except Exception: pass
+
+    if row_count_written == 0:
+        ws.merged_cells.add(start_row=r_idx, start_column=1, end_row=r_idx, end_column=len(headers_row))
+        ws.append([
+            _wcell(ws, "Sin datos para el rango o prueba seleccionada",
+                   font=font_regular, border=grid_border, alignment=align_center)
+        ])
+
     # ── SEGUNDA HOJA: CONDICIONES Y VALORES ACTUALES ──
-    ws2 = wb.create_sheet(title="Condiciones y Valores")
-    ws2.views.sheetView[0].showGridLines = True
-    
-    # Fila 1: Título unificado
-    ws2.merge_cells("A1:H1")
-    ws2["A1"] = "VALORES ACTUALES Y CONDICIONES DE LA PRUEBA"
-    ws2["A1"].font = font_title
-    ws2["A1"].fill = fill_title
-    ws2["A1"].alignment = align_center
-    ws2.row_dimensions[1].height = 40
-    
-    # Headers
-    # Col A-B: Valores Actuales
-    ws2.merge_cells("A3:B3")
-    ws2["A3"] = "VALORES ACTUALES"
-    ws2["A3"].font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
-    ws2["A3"].fill = fill_header
-    ws2["A3"].alignment = align_center
-    ws2.row_dimensions[3].height = 24
-    
-    ws2.cell(row=4, column=1, value="Parámetro").font = font_bold
-    ws2.cell(row=4, column=1).border = grid_border
-    ws2.cell(row=4, column=1).fill = fill_meta_lbl
-    ws2.cell(row=4, column=2, value="Valor").font = font_bold
-    ws2.cell(row=4, column=2).border = grid_border
-    ws2.cell(row=4, column=2).fill = fill_meta_lbl
-    ws2.cell(row=4, column=2).alignment = align_right
-    ws2.row_dimensions[4].height = 20
-    
-    for row_idx, (lbl, val, fmt) in enumerate(val_actuales, 5):
-        cell_lbl = ws2.cell(row=row_idx, column=1, value=lbl)
-        cell_lbl.font = font_regular
-        cell_lbl.border = grid_border
-        
-        cell_val = ws2.cell(row=row_idx, column=2, value=val)
-        cell_val.font = font_bold
-        cell_val.border = grid_border
-        cell_val.alignment = align_right
-        cell_val.number_format = fmt
-        
-        if (row_idx - 5) % 2 != 0:
-            cell_lbl.fill = fill_zebra
-            cell_val.fill = fill_zebra
-            
-    # Col D-E: Condiciones de Línea
-    ws2.merge_cells("D3:E3")
-    ws2["D3"] = "CONDICIONES DE LÍNEA"
-    ws2["D3"].font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
-    ws2["D3"].fill = fill_header
-    ws2["D3"].alignment = align_center
-    
-    ws2.cell(row=4, column=4, value="Parámetro").font = font_bold
-    ws2.cell(row=4, column=4).border = grid_border
-    ws2.cell(row=4, column=4).fill = fill_meta_lbl
-    ws2.cell(row=4, column=5, value="Valor").font = font_bold
-    ws2.cell(row=4, column=5).border = grid_border
-    ws2.cell(row=4, column=5).fill = fill_meta_lbl
-    ws2.cell(row=4, column=5).alignment = align_right
-    
-    for row_idx, (lbl, val, fmt) in enumerate(cond_linea, 5):
-        cell_lbl = ws2.cell(row=row_idx, column=4, value=lbl)
-        cell_lbl.font = font_regular
-        cell_lbl.border = grid_border
-        
-        cell_val = ws2.cell(row=row_idx, column=5, value=val)
-        cell_val.font = font_bold
-        cell_val.border = grid_border
-        cell_val.alignment = align_right
-        cell_val.number_format = fmt
-        
-        if (row_idx - 5) % 2 != 0:
-            cell_lbl.fill = fill_zebra
-            cell_val.fill = fill_zebra
-            
-    # Col G-H: Condiciones Estándar
-    ws2.merge_cells("G3:H3")
-    ws2["G3"] = "CONDICIONES ESTÁNDAR"
-    ws2["G3"].font = Font(name="Segoe UI", size=11, bold=True, color="FFFFFF")
-    fill_header_green = PatternFill(start_color="1E4D2B", end_color="1E4D2B", fill_type="solid")
-    ws2["G3"].fill = fill_header_green
-    ws2["G3"].alignment = align_center
-    
-    ws2.cell(row=4, column=7, value="Parámetro").font = font_bold
-    ws2.cell(row=4, column=7).border = grid_border
-    ws2.cell(row=4, column=7).fill = fill_meta_lbl
-    ws2.cell(row=4, column=8, value="Valor").font = font_bold
-    ws2.cell(row=4, column=8).border = grid_border
-    ws2.cell(row=4, column=8).fill = fill_meta_lbl
-    ws2.cell(row=4, column=8).alignment = align_right
-    
-    for row_idx, (lbl, val, fmt) in enumerate(cond_estandar, 5):
-        cell_lbl = ws2.cell(row=row_idx, column=7, value=lbl)
-        cell_lbl.font = font_regular
-        cell_lbl.border = grid_border
-        
-        cell_val = ws2.cell(row=row_idx, column=8, value=val)
-        cell_val.font = font_bold
-        cell_val.border = grid_border
-        cell_val.alignment = align_right
-        cell_val.number_format = fmt
-        
-        if (row_idx - 5) % 2 != 0:
-            cell_lbl.fill = fill_zebra
-            cell_val.fill = fill_zebra
-            
-    # Altura de filas en ws2
-    for r_num in range(5, 20):
-        ws2.row_dimensions[r_num].height = 20
-        
-    # Espaciadores de columnas en ws2
-    ws2.column_dimensions['C'].width = 4
-    ws2.column_dimensions['F'].width = 4
-    
-    # Auto-ajustar anchos ws2
-    for col in ws2.columns:
-        col_letter = get_column_letter(col[0].column)
-        if col_letter in ['C', 'F']:
-            continue
-        max_len = 0
-        for cell in col:
-            if cell.row == 1:
-                continue
-            if cell.value:
-                val_str = str(cell.value)
-                max_len = max(max_len, len(val_str))
-        ws2.column_dimensions[col_letter].width = max(max_len + 4, 12)
-        
-    if not _rep_cfg['hoja_condiciones']:
-        wb.remove(ws2)
-        
+    if _rep_cfg['hoja_condiciones']:
+        ws2 = wb.create_sheet(title="Condiciones y Valores")
+        ws2.views.sheetView[0].showGridLines = True
+
+        ws2.column_dimensions["A"].width = 30
+        ws2.column_dimensions["B"].width = 16
+        ws2.column_dimensions["C"].width = 4
+        ws2.column_dimensions["D"].width = 32
+        ws2.column_dimensions["E"].width = 16
+        ws2.column_dimensions["F"].width = 4
+        ws2.column_dimensions["G"].width = 32
+        ws2.column_dimensions["H"].width = 16
+
+        ws2.merged_cells.add("A1:H1")
+        ws2.merged_cells.add("A3:B3")
+        ws2.merged_cells.add("D3:E3")
+        ws2.merged_cells.add("G3:H3")
+
+        ws2.row_dimensions[1].height = 40
+        ws2.append([_wcell(ws2, "VALORES ACTUALES Y CONDICIONES DE LA PRUEBA",
+                           font=font_title, fill=fill_title, alignment=align_center)])
+        ws2.append([])
+
+        ws2.row_dimensions[3].height = 24
+        ws2.append([
+            _wcell(ws2, "VALORES ACTUALES", font=font_header_sub, fill=fill_header, alignment=align_center),
+            None,
+            None,
+            _wcell(ws2, "CONDICIONES DE LÍNEA", font=font_header_sub, fill=fill_header, alignment=align_center),
+            None,
+            None,
+            _wcell(ws2, "CONDICIONES ESTÁNDAR", font=font_header_sub, fill=fill_header_green, alignment=align_center),
+            None,
+        ])
+
+        ws2.row_dimensions[4].height = 20
+        ws2.append([
+            _wcell(ws2, "Parámetro", font=font_bold, fill=fill_meta_lbl, border=grid_border),
+            _wcell(ws2, "Valor", font=font_bold, fill=fill_meta_lbl, border=grid_border, alignment=align_right),
+            None,
+            _wcell(ws2, "Parámetro", font=font_bold, fill=fill_meta_lbl, border=grid_border),
+            _wcell(ws2, "Valor", font=font_bold, fill=fill_meta_lbl, border=grid_border, alignment=align_right),
+            None,
+            _wcell(ws2, "Parámetro", font=font_bold, fill=fill_meta_lbl, border=grid_border),
+            _wcell(ws2, "Valor", font=font_bold, fill=fill_meta_lbl, border=grid_border, alignment=align_right),
+        ])
+
+        max_rows_ws2 = max(len(val_actuales), len(cond_linea), len(cond_estandar))
+        for idx_r in range(max_rows_ws2):
+            ws2.row_dimensions[5 + idx_r].height = 20
+            row_fill = fill_zebra if idx_r % 2 != 0 else None
+            row_cells = []
+
+            for block_i, block in enumerate((val_actuales, cond_linea, cond_estandar)):
+                if block_i > 0:
+                    row_cells.append(None)
+                if idx_r < len(block):
+                    lbl, val, fmt = block[idx_r]
+                    row_cells.append(_wcell(ws2, lbl, font=font_regular, fill=row_fill, border=grid_border))
+                    row_cells.append(_wcell(ws2, val, font=font_bold, fill=row_fill, border=grid_border,
+                                            alignment=align_right, num_fmt=fmt))
+                else:
+                    row_cells.extend([None, None])
+            ws2.append(row_cells)
+
     # Guardar en memoria y retornar como send_file
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
-    
+
     filename = "Reporte_MFM_Orinoco.xlsx"
     if prueba_meta:
         cod_pozo_clean = str(prueba_meta.get("codigo_pozo", "")).replace(" ", "_").replace("/", "-")
         filename = f"Reporte_Prueba_{prueba_meta.get('id')}_{cod_pozo_clean}.xlsx"
-        
+
     return send_file(
         output,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -4599,6 +4673,7 @@ def modbus_rtu_delete_device(dev_id):
         db_exec("DELETE FROM modbus_rtu_devices WHERE id=%s", (dev_id,), fetch=False)
         with _MODBUS_RTU_STATUS_LOCK:
             _MODBUS_RTU_STATUS.pop(dev_id, None)
+        _invalidate_custom_modbus_vars_cache()
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -4952,6 +5027,7 @@ def modbus_rtu_save_command():
                         db_exec("DELETE FROM modbus_rtu_variables WHERE id=%s", (r["id"],), fetch=False)
 
         logger.info(f"[ModbusRTU-CMD] Comando {'actualizado' if cmd_id else 'creado'}: id={new_id} dev={device_id}")
+        _invalidate_custom_modbus_vars_cache()
         return jsonify({"ok": True, "id": new_id})
     except Exception as e:
         logger.error(f"[ModbusRTU-CMD] Error guardando comando: {e}")
@@ -4966,6 +5042,7 @@ def modbus_rtu_delete_command(cmd_id):
         db_exec("DELETE FROM modbus_rtu_commands WHERE id=%s", (cmd_id,), fetch=False)
         with _MODBUS_CMD_LOCK:
             _MODBUS_CMD_VALUES.pop(cmd_id, None)
+        _invalidate_custom_modbus_vars_cache()
         return jsonify({"ok": True})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -4983,8 +5060,11 @@ def modbus_rtu_save_variables(cmd_id):
         cross_messages = []
         for v in vars_list:
             is_pv = int(bool(v.get("is_process_var", False)))
-            var_name = str(v.get("var_name", ""))[:100]
-            var_label = str(v.get("var_label", ""))[:100]
+            var_name = str(v.get("var_name", ""))[:100].strip()
+            var_label = str(v.get("var_label", ""))[:100].strip()
+            if (not is_pv and not var_name and var_label
+                    and not re.match(r"^Variable\s+\d+$", var_label, re.IGNORECASE)):
+                var_name = _slugify_var_name(var_label)
             db_exec(
                 """UPDATE modbus_rtu_variables
                    SET var_name=%s, var_label=%s, is_process_var=%s, updated_at=NOW()
@@ -5050,6 +5130,7 @@ def modbus_rtu_save_variables(cmd_id):
         return jsonify({"error": str(e)}), 500
     finally:
         _invalidate_hart_channels_cache()
+        _invalidate_custom_modbus_vars_cache()
 
 
 # ─── Variables de proceso para selector Modbus RTU ───────────────────────────
@@ -5064,6 +5145,8 @@ _PROCESS_VARS_FULL = [
     ("r_T_Gas",              "Temperatura Gas C (TI-02)",           "TI-02",   "r_Local_4_I_Ch5Data",  ["WEDGE_GAS"]),
     ("r_Transmisor_Gas",     "Flujo Gas Vortex (FI-03)",            "FI-03",   "r_Local_2_I_Ch2Data",  []),
     ("r_WC",                 "Water Cut % (WC)",                    "WC",      "r_Local_4_I_Ch7Data",  []),
+    ("r_GVoidF",             "Fraccion de Gas GVF (GAS-01)",        "GAS-01",  None,                   []),
+    ("r_v_oil_medida",       "Viscosidad Crudo (VI-01)",            "VI-01",   None,                   []),
     ("r_nivel_aux",          "Nivel Auxiliar (NIV-AUX)",            "NIV-AUX", None,                   []),
     ("dp_nivel_aux",         "DP Nivel Auxiliar (inH2O)",           "NIV-AUX", None,                   ["NIVEL_AUXILIAR"]),
     ("r_P_Oil",              "Presion Aceite (PI-02)",              "PI-02",   "r_Local_4_I_Ch1Data",  []),
@@ -5346,6 +5429,7 @@ def _reset_modbus_command_vars(cmd_id, only_var_indices=None):
             if v_name in _CORIOLIS_CACHE:
                 _CORIOLIS_CACHE[v_name] = 0.0
             if v_name:
+                _CUSTOM_MODBUS_VALUES[v_name.strip()] = 0.0
                 if hasattr(V, "release_auto_source"):
                     V.release_auto_source(v_name, "modbus")
                 if not (hasattr(V, "hart_owns") and V.hart_owns(v_name)):
@@ -5522,6 +5606,11 @@ def _read_modbus_command_persistent(port, baudrate, cmd, parity='N', stopbits=1)
                         "UPDATE modbus_rtu_variables SET current_val=%s, updated_at=NOW() WHERE id=%s",
                         (val, vr["id"]), fetch=False
                     )
+                    if v_name:
+                        try:
+                            _CUSTOM_MODBUS_VALUES[v_name.strip()] = float(val)
+                        except (TypeError, ValueError):
+                            pass
                     if v_name in _CORIOLIS_CACHE:
                         try:
                             _CORIOLIS_CACHE[v_name] = float(val)

@@ -1,1623 +1,1878 @@
 {
- "format": 1,
- "created": "2026-11-04T09:38:14",
- "database": "x4",
- "server": "10.4.32-MariaDB",
- "tables": {
-  "calibracion_config": {
-   "ddl": "CREATE TABLE `calibracion_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` double NOT NULL,\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "parametro",
-    "valor"
-   ],
-   "rows": [
-    [
-     "r_AK_L",
-     1.5e-05
-    ],
-    [
-     "r_BK_L",
-     0.0
-    ],
-    [
-     "r_CK_L",
-     0.0
-    ],
-    [
-     "r_d_L",
-     0.025
-    ],
-    [
-     "r_D_Wedge",
-     52.5
-    ],
-    [
-     "r_D_wedge_gas",
-     52.5
-    ],
-    [
-     "r_h_wedge_gas",
-     1.0
-    ],
-    [
-     "r_k_mp",
-     1.3
-    ],
-    [
-     "r_K_wedge",
-     1.3
-    ],
-    [
-     "r_L",
-     0.6
-    ],
-    [
-     "r_m",
-     0.3
-    ],
-    [
-     "r_N_Tubos",
-     5.0
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 12
+  "format": 1,
+  "created": "2026-11-04T09:38:14",
+  "database": "x4",
+  "server": "10.4.32-MariaDB",
+  "tables": {
+    "calibracion_config": {
+      "ddl": "CREATE TABLE `calibracion_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` double NOT NULL,\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "parametro",
+        "valor"
+      ],
+      "rows": [
+        [
+          "r_AK_L",
+          1.5e-05
+        ],
+        [
+          "r_BK_L",
+          0.0
+        ],
+        [
+          "r_CK_L",
+          0.0
+        ],
+        [
+          "r_d_L",
+          0.025
+        ],
+        [
+          "r_D_Wedge",
+          52.5
+        ],
+        [
+          "r_D_wedge_gas",
+          52.5
+        ],
+        [
+          "r_h_wedge_gas",
+          1.0
+        ],
+        [
+          "r_k_mp",
+          1.3
+        ],
+        [
+          "r_K_wedge",
+          1.3
+        ],
+        [
+          "r_L",
+          0.6
+        ],
+        [
+          "r_m",
+          0.3
+        ],
+        [
+          "r_N_Tubos",
+          5.0
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 12
+    },
+    "calibracion_medidores": {
+      "ddl": "CREATE TABLE `calibracion_medidores` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `tipo` enum('wedge_gas','wedge_crudo','laminar') NOT NULL,\n  `parametro` varchar(50) NOT NULL,\n  `valor` float NOT NULL DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_tipo_param` (`tipo`,`parametro`)\n) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "tipo",
+        "parametro",
+        "valor",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          "wedge_gas",
+          "r_D_wedge_gas",
+          52.5,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          2,
+          "wedge_gas",
+          "r_h_wedge_gas",
+          34.13,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          3,
+          "wedge_gas",
+          "r_k_mp",
+          1.1,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          4,
+          "wedge_crudo",
+          "r_D_Wedge",
+          52.5,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          5,
+          "wedge_crudo",
+          "r_m",
+          0.3,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          6,
+          "wedge_crudo",
+          "r_K_wedge",
+          1.15,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          7,
+          "laminar",
+          "r_d_L",
+          0.012,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          8,
+          "laminar",
+          "r_L",
+          1.5,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          9,
+          "laminar",
+          "r_N_Tubos",
+          120.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          10,
+          "laminar",
+          "r_AK_L",
+          1.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          11,
+          "laminar",
+          "r_BK_L",
+          0.5,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ],
+        [
+          12,
+          "laminar",
+          "r_CK_L",
+          0.2,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:17:46"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 12
+    },
+    "canvas_layout": {
+      "ddl": "CREATE TABLE `canvas_layout` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `var_name` varchar(100) NOT NULL,\n  `var_label` varchar(100) NOT NULL DEFAULT '',\n  `color` varchar(30) NOT NULL DEFAULT 'blue',\n  `pos_x` int(11) NOT NULL DEFAULT 20,\n  `pos_y` int(11) NOT NULL DEFAULT 20,\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "var_name",
+        "var_label",
+        "color",
+        "pos_x",
+        "pos_y",
+        "updated_at"
+      ],
+      "rows": [],
+      "data_included": true,
+      "rowcount": 0
+    },
+    "configuracion_actual": {
+      "ddl": "CREATE TABLE `configuracion_actual` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `descripcion` varchar(100) DEFAULT NULL,\n  `modo` enum('Auto','Manual') DEFAULT 'Manual',\n  `PV` float DEFAULT 0,\n  `CV` float DEFAULT 0,\n  `SP` float DEFAULT 0,\n  `CV_manual` float DEFAULT 0,\n  `SP_manual` float DEFAULT 0,\n  `Kp` float DEFAULT 1,\n  `Ki` float DEFAULT 0.1,\n  `Kd` float DEFAULT 0.01,\n  `activo` tinyint(1) DEFAULT 1,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `instrumento` (`instrumento`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "instrumento",
+        "descripcion",
+        "modo",
+        "PV",
+        "CV",
+        "SP",
+        "CV_manual",
+        "SP_manual",
+        "Kp",
+        "Ki",
+        "Kd",
+        "activo",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          "PIC-01",
+          "Control de Presión - Válvula Gas PCV-01",
+          "Manual",
+          115.265,
+          0.61,
+          50.0,
+          40.0,
+          0.0,
+          1.0,
+          0.1,
+          0.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:30:51"
+          }
+        ],
+        [
+          2,
+          "LIC-01",
+          "Control de Nivel - Válvula Crudo LCV-01",
+          "Manual",
+          79.014,
+          2.0,
+          50.0,
+          10.0,
+          0.0,
+          1.0,
+          0.1,
+          0.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:27:54"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 2
+    },
+    "daq_ao_config": {
+      "ddl": "CREATE TABLE `daq_ao_config` (\n  `channel_addr` int(11) NOT NULL,\n  `v_name` varchar(64) NOT NULL,\n  `description` varchar(128) NOT NULL,\n  `scale_min` float DEFAULT 4000,\n  `scale_max` float DEFAULT 20000,\n  `enabled` tinyint(1) DEFAULT 1,\n  `modbus_addr` int(11) DEFAULT 32,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`channel_addr`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "channel_addr",
+        "v_name",
+        "description",
+        "scale_min",
+        "scale_max",
+        "enabled",
+        "modbus_addr",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          0,
+          "r_Local_2_O_Ch0Data",
+          "LCV-01 Válvula Nivel   [AO CH0]",
+          4000.0,
+          20000.0,
+          1,
+          32,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:23:24"
+          }
+        ],
+        [
+          1,
+          "r_Local_2_O_Ch1Data",
+          "PCV-01 Válvula Presión [AO CH1]",
+          4000.0,
+          20000.0,
+          1,
+          33,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:23:24"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 2
+    },
+    "daq_channel_config": {
+      "ddl": "CREATE TABLE `daq_channel_config` (\n  `channel_addr` tinyint(3) unsigned NOT NULL COMMENT 'Dirección Modbus del canal (0=CH:00...5=CH:05)',\n  `v_name` varchar(64) NOT NULL COMMENT 'Nombre de la variable en V (ej: r_Local_2_I_Ch0Data)',\n  `description` varchar(120) NOT NULL COMMENT 'Descripción del instrumento (ej: LIT-001 Nivel)',\n  `scale` float NOT NULL DEFAULT 1000 COMMENT 'Divisor Engineering Format (1000=mA, 10=bar...)',\n  `eu_min` float NOT NULL DEFAULT 4 COMMENT 'Valor EU mínimo (mA vivos min)',\n  `eu_max` float NOT NULL DEFAULT 20 COMMENT 'Valor EU máximo (mA vivos max)',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1=canal activo, 0=ignorado',\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `modbus_addr` tinyint(3) unsigned NOT NULL DEFAULT 0 COMMENT 'Direccion Modbus fisica asignada a esta variable V',\n  PRIMARY KEY (`channel_addr`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configuración de canales AI Modbus DAQ'",
+      "columns": [
+        "channel_addr",
+        "v_name",
+        "description",
+        "scale",
+        "eu_min",
+        "eu_max",
+        "enabled",
+        "updated_at",
+        "modbus_addr"
+      ],
+      "rows": [
+        [
+          0,
+          "r_Local_2_I_Ch0Data",
+          "LIT-01 Transmisor de Nivel",
+          1000.0,
+          4.0,
+          20.0,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-10-08 08:24:26"
+          },
+          0
+        ],
+        [
+          1,
+          "r_Local_2_I_Ch1Data",
+          "FT-01 Caudal (DP Baja)",
+          1000.0,
+          4.0,
+          20.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-10-28 16:18:44"
+          },
+          1
+        ],
+        [
+          2,
+          "r_Local_2_I_Ch2Data",
+          "VORTEX_Q_01 Caudal Gas",
+          1000.0,
+          4.0,
+          20.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-06-24 15:53:19"
+          },
+          3
+        ],
+        [
+          3,
+          "r_Local_2_I_Ch3Data",
+          "FT-04 Caudal (DP Alta)",
+          1000.0,
+          4.0,
+          20.0,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-10-08 10:01:18"
+          },
+          4
+        ],
+        [
+          4,
+          "r_Local_4_I_Ch0Data",
+          "FT-02 DP Wedge",
+          1000.0,
+          4.0,
+          20.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-06-24 16:02:01"
+          },
+          5
+        ],
+        [
+          5,
+          "r_Local_4_I_Ch1Data",
+          "PT-02 Presion Aceite",
+          1000.0,
+          4.0,
+          20.0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-06-24 11:12:59"
+          },
+          5
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 6
+    },
+    "daq_connection_config": {
+      "ddl": "CREATE TABLE `daq_connection_config` (\n  `id` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'Siempre 1 — fila única',\n  `port` varchar(20) NOT NULL DEFAULT 'COM3',\n  `baudrate` int(10) unsigned NOT NULL DEFAULT 9600,\n  `bytesize` tinyint(4) NOT NULL DEFAULT 8,\n  `parity` char(1) NOT NULL DEFAULT 'N' COMMENT 'N=Ninguno E=Par O=Impar',\n  `stopbits` tinyint(4) NOT NULL DEFAULT 1,\n  `timeout_ms` smallint(6) NOT NULL DEFAULT 80 COMMENT 'Timeout de respuesta en ms',\n  `slave_id` tinyint(3) unsigned NOT NULL DEFAULT 1,\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "port",
+        "baudrate",
+        "bytesize",
+        "parity",
+        "stopbits",
+        "timeout_ms",
+        "slave_id",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          "COM8",
+          9600,
+          8,
+          "N",
+          1,
+          80,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:11:46"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 1
+    },
+    "hart_channel_config": {
+      "ddl": "CREATE TABLE `hart_channel_config` (\n  `channel_idx` int(3) unsigned NOT NULL COMMENT 'Indice de slot (0 a 14)',\n  `v_name` varchar(64) NOT NULL COMMENT 'Nombre de la variable V (fija, ej: HART_CH0)',\n  `description` varchar(120) NOT NULL COMMENT 'Descripcion/Tag del instrumento',\n  `hart_device_index` tinyint(3) unsigned NOT NULL DEFAULT 0 COMMENT 'N en HART Device N del HG Tool (0-based). Determina la direccion Modbus: 1300 + N*10',\n  `hart_device_address` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'HART Device Address del HG Tool (1-15)',\n  `slave_id` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'ID de esclavo Modbus (1 a 15)',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1=activo, 0=deshabilitado/ignorado',\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `instrument_type` varchar(20) NOT NULL DEFAULT 'NONE' COMMENT 'Rol fijo del slot: LAMINAR_A, WEDGE_LIQ, WEDGE_GAS, LAMINAR_B, NIVEL, NONE',\n  PRIMARY KEY (`channel_idx`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configuracion de canales Modbus HART'",
+      "columns": [
+        "channel_idx",
+        "v_name",
+        "description",
+        "hart_device_index",
+        "hart_device_address",
+        "slave_id",
+        "enabled",
+        "updated_at",
+        "instrument_type"
+      ],
+      "rows": [
+        [
+          0,
+          "HART_CH0",
+          "Medidor Laminar (LAMINAR A)",
+          1,
+          1,
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "LAMINAR_A"
+        ],
+        [
+          1,
+          "HART_CH1",
+          "Medidor tipo Cuña (Wedge) Líquido",
+          3,
+          3,
+          3,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "WEDGE_LIQ"
+        ],
+        [
+          2,
+          "HART_CH2",
+          "Medidor tipo Cuña (Wedge) Gas",
+          0,
+          0,
+          0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "WEDGE_GAS"
+        ],
+        [
+          3,
+          "HART_CH3",
+          "Medidor Laminar (LAMINAR B)",
+          0,
+          0,
+          0,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "LAMINAR_B"
+        ],
+        [
+          4,
+          "HART_CH4",
+          "Nivel Separador (LIT-01)",
+          0,
+          0,
+          0,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NIVEL"
+        ],
+        [
+          5,
+          "HART_CH5",
+          "Corte de agua",
+          4,
+          4,
+          4,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "CORTE_AGUA"
+        ],
+        [
+          6,
+          "HART_CH6",
+          "Nivel Auxiliar",
+          2,
+          2,
+          2,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NIVEL_AUXILIAR"
+        ],
+        [
+          7,
+          "HART_CH7",
+          "Instrumento HART 8",
+          7,
+          8,
+          8,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          8,
+          "HART_CH8",
+          "Instrumento HART 9",
+          8,
+          9,
+          9,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          9,
+          "HART_CH9",
+          "Instrumento HART 10",
+          9,
+          10,
+          10,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          10,
+          "HART_CH10",
+          "Instrumento HART 11",
+          10,
+          11,
+          11,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          11,
+          "HART_CH11",
+          "Instrumento HART 12",
+          11,
+          12,
+          12,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          12,
+          "HART_CH12",
+          "Instrumento HART 13",
+          12,
+          13,
+          13,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          13,
+          "HART_CH13",
+          "Instrumento HART 14",
+          13,
+          14,
+          14,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ],
+        [
+          14,
+          "HART_CH14",
+          "Instrumento HART 15",
+          14,
+          15,
+          15,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:53:00"
+          },
+          "NONE"
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 15
+    },
+    "historico_alarmas": {
+      "ddl": "CREATE TABLE `historico_alarmas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) DEFAULT NULL,\n  `descripcion` varchar(120) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `valor` float DEFAULT NULL,\n  `nivel` varchar(20) DEFAULT NULL,\n  `sp_activo` float DEFAULT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=331 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "instrumento",
+        "descripcion",
+        "unidad",
+        "valor",
+        "nivel",
+        "sp_activo",
+        "timestamp"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "historico_pruebas": {
+      "ddl": "CREATE TABLE `historico_pruebas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `codigo_pozo` varchar(64) DEFAULT '',\n  `lugar` varchar(64) DEFAULT '',\n  `pozo` varchar(32) DEFAULT '',\n  `metodo` varchar(32) DEFAULT '',\n  `rpm` varchar(32) DEFAULT '',\n  `inyeccion` varchar(32) DEFAULT '',\n  `temp_yac` float DEFAULT 0,\n  `api_formacion` float DEFAULT 0,\n  `api_mezcla` float DEFAULT 0,\n  `api_diluente` float DEFAULT 0,\n  `caudal_diluente` float DEFAULT 0,\n  `duracion_horas` float DEFAULT 0,\n  `fecha_inicio` datetime NOT NULL,\n  `fecha_fin` datetime DEFAULT NULL,\n  `estado` varchar(20) DEFAULT 'En progreso',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "codigo_pozo",
+        "lugar",
+        "pozo",
+        "metodo",
+        "rpm",
+        "inyeccion",
+        "temp_yac",
+        "api_formacion",
+        "api_mezcla",
+        "api_diluente",
+        "caudal_diluente",
+        "duracion_horas",
+        "fecha_inicio",
+        "fecha_fin",
+        "estado"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "instrument_selection_config": {
+      "ddl": "CREATE TABLE `instrument_selection_config` (\n  `id` int(11) NOT NULL,\n  `b_Control_PID_Gas` tinyint(1) DEFAULT NULL,\n  `b_PID_POSIC_SW` tinyint(1) DEFAULT NULL,\n  `b_Sw_Wedge_Gas` tinyint(1) DEFAULT NULL,\n  `b_SW_DIL_MEDIDO_CALC` tinyint(1) DEFAULT NULL,\n  `b_Sw_Wedge_Gas_2` tinyint(1) DEFAULT NULL,\n  `b_SEL_LAMINAR` tinyint(1) DEFAULT NULL,\n  `b_SEL_T_baja` tinyint(1) DEFAULT NULL,\n  `b_sw_AM_Laminar_Wedge_x` tinyint(1) DEFAULT NULL,\n  `b_sw_AM_Laminar_Wedge_y` tinyint(1) DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `b_sel_tipo_instrum_dil` tinyint(1) DEFAULT 0,\n  `b_AUTO_GAS_01` tinyint(1) DEFAULT 0,\n  `b_SEL_VLV_GAS_01` tinyint(1) DEFAULT 0,\n  `b_DESHABILITA_PID` tinyint(1) DEFAULT 0,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "b_Control_PID_Gas",
+        "b_PID_POSIC_SW",
+        "b_Sw_Wedge_Gas",
+        "b_SW_DIL_MEDIDO_CALC",
+        "b_Sw_Wedge_Gas_2",
+        "b_SEL_LAMINAR",
+        "b_SEL_T_baja",
+        "b_sw_AM_Laminar_Wedge_x",
+        "b_sw_AM_Laminar_Wedge_y",
+        "updated_at",
+        "b_sel_tipo_instrum_dil",
+        "b_AUTO_GAS_01",
+        "b_SEL_VLV_GAS_01",
+        "b_DESHABILITA_PID"
+      ],
+      "rows": [
+        [
+          1,
+          0,
+          0,
+          1,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-11-04 09:02:54"
+          },
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 1
+    },
+    "lecturas_proceso": {
+      "ddl": "CREATE TABLE `lecturas_proceso` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `valor` float NOT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  `prueba_id` int(11) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=1268789 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "instrumento",
+        "valor",
+        "timestamp",
+        "prueba_id"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "modbus_rtu_commands": {
+      "ddl": "CREATE TABLE `modbus_rtu_commands` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `device_id` int(11) NOT NULL,\n  `cmd_name` varchar(100) NOT NULL DEFAULT '',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1,\n  `internal_address` varchar(100) NOT NULL DEFAULT '',\n  `poll_interval` int(11) NOT NULL DEFAULT 1,\n  `reg_count` int(11) NOT NULL DEFAULT 2,\n  `swap_code` varchar(30) NOT NULL DEFAULT 'No Change',\n  `node_address` int(11) NOT NULL DEFAULT 1,\n  `modbus_function` varchar(60) NOT NULL DEFAULT 'FC 3 - Read Holding Registers (4X)',\n  `mb_address` int(11) NOT NULL DEFAULT 0,\n  `num_variables` int(11) NOT NULL DEFAULT 1,\n  `sort_order` int(11) NOT NULL DEFAULT 0,\n  `created_at` datetime DEFAULT current_timestamp(),\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "device_id",
+        "cmd_name",
+        "enabled",
+        "internal_address",
+        "poll_interval",
+        "reg_count",
+        "swap_code",
+        "node_address",
+        "modbus_function",
+        "mb_address",
+        "num_variables",
+        "sort_order",
+        "created_at",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          1,
+          "test",
+          1,
+          "r_coriolis",
+          1,
+          6,
+          "Word Swap",
+          6,
+          "FC 3 - Read Holding Registers (4X)",
+          248,
+          3,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          2,
+          2,
+          "Presion Gas Sonar",
+          1,
+          "",
+          1,
+          2,
+          "No Change",
+          3,
+          "FC 4 - Read Input Registers (3X)",
+          11,
+          1,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          3,
+          3,
+          "Nuevo Comando",
+          1,
+          "",
+          1,
+          2,
+          "No Change",
+          3,
+          "FC 4 - Read Input Registers (3X)",
+          9,
+          1,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          4,
+          4,
+          "Nuevo Comando",
+          1,
+          "",
+          1,
+          2,
+          "No Change",
+          3,
+          "FC 4 - Read Input Registers (3X)",
+          13,
+          1,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          5,
+          5,
+          "Nuevo Comando",
+          1,
+          "",
+          1,
+          4,
+          "No Change",
+          4,
+          "FC 3 - Read Holding Registers (4X)",
+          2,
+          4,
+          0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 5
+    },
+    "modbus_rtu_devices": {
+      "ddl": "CREATE TABLE `modbus_rtu_devices` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `name` varchar(100) NOT NULL DEFAULT 'Dispositivo',\n  `port` varchar(20) NOT NULL DEFAULT 'COM3',\n  `baudrate` int(11) NOT NULL DEFAULT 9600,\n  `slave_id` int(11) NOT NULL DEFAULT 1,\n  `parity` varchar(2) NOT NULL DEFAULT 'N',\n  `stopbits` tinyint(4) NOT NULL DEFAULT 1,\n  `enabled` tinyint(1) NOT NULL DEFAULT 1,\n  `created_at` datetime DEFAULT current_timestamp(),\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "name",
+        "port",
+        "baudrate",
+        "slave_id",
+        "parity",
+        "stopbits",
+        "enabled",
+        "created_at",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          "Coriolis",
+          "COM1",
+          9600,
+          1,
+          "N",
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          2,
+          "SONAR PRESION",
+          "COM1",
+          9600,
+          1,
+          "N",
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          3,
+          "Sonar GVF",
+          "COM1",
+          9600,
+          1,
+          "N",
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          4,
+          "SONAR TEMPERATURA",
+          "COM1",
+          9600,
+          1,
+          "N",
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          5,
+          "Viscosidad",
+          "COM1",
+          9600,
+          1,
+          "N",
+          1,
+          1,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          },
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 5
+    },
+    "modbus_rtu_variables": {
+      "ddl": "CREATE TABLE `modbus_rtu_variables` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `command_id` int(11) NOT NULL,\n  `var_index` int(11) NOT NULL DEFAULT 0,\n  `var_name` varchar(100) NOT NULL DEFAULT '',\n  `var_label` varchar(100) NOT NULL DEFAULT '',\n  `is_process_var` tinyint(1) NOT NULL DEFAULT 0,\n  `current_val` double DEFAULT NULL,\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "command_id",
+        "var_index",
+        "var_name",
+        "var_label",
+        "is_process_var",
+        "current_val",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          1,
+          0,
+          "Coriolis_Density",
+          "Densidad Coriolis (gr/cm3)",
+          1,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          2,
+          1,
+          1,
+          "Coriolis_Temp",
+          "Temperatura Coriolis (F)",
+          1,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          3,
+          1,
+          2,
+          "Coriolis_Vol_flow_Rate",
+          "Caudal Volumetrico Coriolis (B/D)",
+          1,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          4,
+          2,
+          0,
+          "presion_gas_sonar",
+          "presion gas",
+          0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          5,
+          3,
+          0,
+          "r_GVoidF",
+          "r_GVoidF",
+          1,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          6,
+          4,
+          0,
+          "temperatura_sonar",
+          "temperatura sonar",
+          0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          7,
+          5,
+          0,
+          "",
+          "Variable 1",
+          0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          8,
+          5,
+          1,
+          "r_v_oil_medida",
+          "r_v_oil_medida",
+          1,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          9,
+          5,
+          2,
+          "",
+          "Variable 3",
+          0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ],
+        [
+          10,
+          5,
+          3,
+          "temp_viscosidad",
+          "Temperatura de Viscosidad",
+          0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-12-21 11:37:00"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 10
+    },
+    "propiedades_config": {
+      "ddl": "CREATE TABLE `propiedades_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` float DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "parametro",
+        "valor",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          "r_API_1",
+          45.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:15:09"
+          }
+        ],
+        [
+          "r_API_2",
+          22.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:15:09"
+          }
+        ],
+        [
+          "r_API_formacion_BM",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_A_ds",
+          0.3265,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_Bo",
+          0.983213,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:58:09"
+          }
+        ],
+        [
+          "r_Bo2",
+          1.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_B_ds",
+          -1.07,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_caudal_dil_BM",
+          10.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 15:15:09"
+          }
+        ],
+        [
+          "r_C_ds",
+          -0.5339,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_D_ds",
+          0.01569,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_d_D_ref",
+          0.85,
+          {
+            "$": "dt",
+            "v": "2026-07-01 14:30:26"
+          }
+        ],
+        [
+          "r_d_Gas",
+          -3.81674,
+          {
+            "$": "dt",
+            "v": "2026-07-01 14:30:26"
+          }
+        ],
+        [
+          "r_d_Oil_ref",
+          0.985,
+          {
+            "$": "dt",
+            "v": "2026-07-01 14:30:26"
+          }
+        ],
+        [
+          "r_E_ds",
+          -0.05165,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_PA",
+          14.7,
+          {
+            "$": "dt",
+            "v": "2026-07-01 14:30:26"
+          }
+        ],
+        [
+          "r_Pc_Gas",
+          667.8,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_RE_L_M",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_RE_W_M",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-07-01 10:30:47"
+          }
+        ],
+        [
+          "r_Rso_PT",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_Rso_PT2",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_R_gas",
+          8.314,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_T_Yac_C",
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-06-30 14:01:16"
+          }
+        ],
+        [
+          "r_yg",
+          0.7,
+          {
+            "$": "dt",
+            "v": "2026-07-01 14:30:26"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 23
+    },
+    "prueba_configuracion": {
+      "ddl": "CREATE TABLE `prueba_configuracion` (\n  `id` int(11) NOT NULL,\n  `lugar` varchar(16) DEFAULT '',\n  `pozo` varchar(6) DEFAULT '',\n  `metodo` varchar(6) DEFAULT '',\n  `rpm` varchar(4) DEFAULT '',\n  `inyeccion` varchar(4) DEFAULT '',\n  `temp_yac` float DEFAULT 0,\n  `api_formacion` float DEFAULT 0,\n  `api_mezcla` float DEFAULT 0,\n  `api_diluente` float DEFAULT 0,\n  `caudal_diluente` float DEFAULT 0,\n  `duracion_horas` int(11) DEFAULT 0,\n  `combo_metodo` int(11) DEFAULT 0,\n  `combo_inyeccion` int(11) DEFAULT 0,\n  `fecha_dd` int(11) DEFAULT 0,\n  `fecha_mm` int(11) DEFAULT 0,\n  `fecha_aaaa` int(11) DEFAULT 0,\n  `hora_hh` int(11) DEFAULT 0,\n  `hora_mm` int(11) DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "lugar",
+        "pozo",
+        "metodo",
+        "rpm",
+        "inyeccion",
+        "temp_yac",
+        "api_formacion",
+        "api_mezcla",
+        "api_diluente",
+        "caudal_diluente",
+        "duracion_horas",
+        "combo_metodo",
+        "combo_inyeccion",
+        "fecha_dd",
+        "fecha_mm",
+        "fecha_aaaa",
+        "hora_hh",
+        "hora_mm",
+        "updated_at"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "prueba_pozo": {
+      "ddl": "CREATE TABLE `prueba_pozo` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `nombre_pozo` varchar(100) DEFAULT NULL,\n  `operador` varchar(100) DEFAULT NULL,\n  `observaciones` text DEFAULT NULL,\n  `fecha_inicio` datetime NOT NULL DEFAULT current_timestamp(),\n  `fecha_fin` datetime DEFAULT NULL,\n  `duracion_seg` int(11) DEFAULT 0,\n  `est_q_liquido` float DEFAULT 0,\n  `est_q_crudo` float DEFAULT 0,\n  `est_q_neto` float DEFAULT 0,\n  `est_q_diluente` float DEFAULT 0,\n  `est_q_agua` float DEFAULT 0,\n  `est_q_gas_std` float DEFAULT 0,\n  `q_liquido` float DEFAULT 0,\n  `q_crudo` float DEFAULT 0,\n  `q_neto` float DEFAULT 0,\n  `q_diluente` float DEFAULT 0,\n  `q_agua` float DEFAULT 0,\n  `q_gas` float DEFAULT 0,\n  `estado` enum('en_curso','completada','cancelada') DEFAULT 'en_curso',\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  KEY `idx_fecha` (`fecha_inicio`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "nombre_pozo",
+        "operador",
+        "observaciones",
+        "fecha_inicio",
+        "fecha_fin",
+        "duracion_seg",
+        "est_q_liquido",
+        "est_q_crudo",
+        "est_q_neto",
+        "est_q_diluente",
+        "est_q_agua",
+        "est_q_gas_std",
+        "q_liquido",
+        "q_crudo",
+        "q_neto",
+        "q_diluente",
+        "q_agua",
+        "q_gas",
+        "estado",
+        "updated_at"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "pvt_balance_config": {
+      "ddl": "CREATE TABLE `pvt_balance_config` (\n  `id` int(11) NOT NULL DEFAULT 1,\n  `pvt_mode` int(11) DEFAULT 0,\n  `temp_yac` float DEFAULT 0,\n  `rso` float DEFAULT 0,\n  `bo` float DEFAULT 1,\n  `api_form_real` float DEFAULT 0,\n  `api_form_teo` float DEFAULT 0,\n  `api_mez_real` float DEFAULT 0,\n  `api_mez_teo` float DEFAULT 0,\n  `api_dil_real` float DEFAULT 0,\n  `api_dil_teo` float DEFAULT 0,\n  `q_dil_real` float DEFAULT 0,\n  `q_dil_teo` float DEFAULT 0,\n  `q_net_real` float DEFAULT 0,\n  `q_net_teo` float DEFAULT 0,\n  `q_net_dil_real` float DEFAULT 0,\n  `q_net_dil_teo` float DEFAULT 0,\n  `q_agua_real` float DEFAULT 0,\n  `q_agua_teo` float DEFAULT 0,\n  `q_total_real` float DEFAULT 0,\n  `q_total_teo` float DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "pvt_mode",
+        "temp_yac",
+        "rso",
+        "bo",
+        "api_form_real",
+        "api_form_teo",
+        "api_mez_real",
+        "api_mez_teo",
+        "api_dil_real",
+        "api_dil_teo",
+        "q_dil_real",
+        "q_dil_teo",
+        "q_net_real",
+        "q_net_teo",
+        "q_net_dil_real",
+        "q_net_dil_teo",
+        "q_agua_real",
+        "q_agua_teo",
+        "q_total_real",
+        "q_total_teo",
+        "updated_at"
+      ],
+      "rows": [
+        [
+          1,
+          0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          {
+            "$": "dt",
+            "v": "2026-10-07 21:48:37"
+          }
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 1
+    },
+    "pvt_config": {
+      "ddl": "CREATE TABLE `pvt_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` double NOT NULL,\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "parametro",
+        "valor"
+      ],
+      "rows": [
+        [
+          "r_apiDil_real",
+          30.7
+        ],
+        [
+          "r_apiDil_teo",
+          30.7
+        ],
+        [
+          "r_apiForm_real",
+          9.3
+        ],
+        [
+          "r_apiForm_teo",
+          9.3
+        ],
+        [
+          "r_apiMez_real",
+          26.0
+        ],
+        [
+          "r_apiMez_teo",
+          25.8
+        ],
+        [
+          "r_Bo",
+          1.1158975155961754
+        ],
+        [
+          "r_qAgua_real",
+          450.0
+        ],
+        [
+          "r_qAgua_teo",
+          440.0
+        ],
+        [
+          "r_qDil_real",
+          0.0
+        ],
+        [
+          "r_qDil_teo",
+          0.0
+        ],
+        [
+          "r_qNetDil_real",
+          1500.0
+        ],
+        [
+          "r_qNetDil_teo",
+          1480.0
+        ],
+        [
+          "r_qNet_real",
+          1500.0
+        ],
+        [
+          "r_qNet_teo",
+          1480.0
+        ],
+        [
+          "r_qTotal_real",
+          1950.0
+        ],
+        [
+          "r_qTotal_teo",
+          1920.0
+        ],
+        [
+          "r_Rso_PT",
+          120.0
+        ],
+        [
+          "r_T_Yac_F",
+          150.0
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 19
+    },
+    "tabla_configuracion_alarma": {
+      "ddl": "CREATE TABLE `tabla_configuracion_alarma` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `descripcion` varchar(100) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `minimo` float DEFAULT 0,\n  `maximo` float DEFAULT 100,\n  `SP_HH` float DEFAULT 95,\n  `SP_H` float DEFAULT 90,\n  `SP_L` float DEFAULT 10,\n  `SP_LL` float DEFAULT 5,\n  `DB` float DEFAULT 2,\n  `RAW_H` float DEFAULT NULL,\n  `RAW_L` float DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `modo_manual` tinyint(1) NOT NULL DEFAULT 0,\n  `valor_manual` float DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `instrumento` (`instrumento`)\n) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "instrumento",
+        "descripcion",
+        "unidad",
+        "minimo",
+        "maximo",
+        "SP_HH",
+        "SP_H",
+        "SP_L",
+        "SP_LL",
+        "DB",
+        "RAW_H",
+        "RAW_L",
+        "updated_at",
+        "modo_manual",
+        "valor_manual"
+      ],
+      "rows": [
+        [
+          1,
+          "FI-03",
+          "Caudal de Gas (FIT-03)",
+          "MSCFD",
+          0.0,
+          250.0,
+          230.0,
+          200.0,
+          5.0,
+          -1.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-06-18 16:38:43"
+          },
+          0,
+          null
+        ],
+        [
+          2,
+          "PI-01",
+          "Presión de Gas (PIT-01)",
+          "PSIG",
+          0.0,
+          600.0,
+          580.0,
+          550.0,
+          20.0,
+          10.0,
+          2.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:36"
+          },
+          0,
+          null
+        ],
+        [
+          3,
+          "TI-01",
+          "Temp. Crudo / Wedge (TIT-01)",
+          "°C",
+          0.0,
+          100.0,
+          95.0,
+          90.0,
+          5.0,
+          2.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:43"
+          },
+          0,
+          null
+        ],
+        [
+          4,
+          "LI-01",
+          "Nivel Separador (LIT-001)",
+          "%",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          2.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-11-03 09:23:15"
+          },
+          0,
+          null
+        ],
+        [
+          5,
+          "PDI-01",
+          "DP Laminar A (PDT-01)",
+          "inH2O",
+          0.0,
+          1000.0,
+          950.0,
+          900.0,
+          10.0,
+          5.0,
+          2.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-10-28 16:18:44"
+          },
+          0,
+          null
+        ],
+        [
+          6,
+          "PDI-03",
+          "DP Laminar B (PDT-03)",
+          "inH2O",
+          0.0,
+          1000.0,
+          950.0,
+          900.0,
+          10.0,
+          5.0,
+          2.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-10-08 10:01:18"
+          },
+          1,
+          null
+        ],
+        [
+          7,
+          "PDI-02",
+          "DP Wedge Líquido (PDT-02)",
+          "inH2O",
+          0.0,
+          250.0,
+          240.0,
+          220.0,
+          5.0,
+          2.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:40"
+          },
+          0,
+          null
+        ],
+        [
+          8,
+          "TI-02",
+          "Temp. Gas (TIT-02)",
+          "°C",
+          0.0,
+          100.0,
+          95.0,
+          90.0,
+          5.0,
+          2.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:45"
+          },
+          0,
+          null
+        ],
+        [
+          9,
+          "GAS-01",
+          "Fracción Gas Void – GVF",
+          "%",
+          0.0,
+          100.0,
+          95.0,
+          90.0,
+          5.0,
+          2.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-06-18 16:38:43"
+          },
+          0,
+          null
+        ],
+        [
+          10,
+          "VI-01",
+          "Viscosidad Crudo (VIT-01)",
+          "CP",
+          -2.0,
+          10.0,
+          9.5,
+          9.0,
+          0.5,
+          0.2,
+          0.1,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:46"
+          },
+          0,
+          null
+        ],
+        [
+          11,
+          "WC",
+          "Corte de Agua (r_WC)",
+          "%",
+          0.0,
+          100.0,
+          95.0,
+          90.0,
+          5.0,
+          2.0,
+          1.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-07-01 15:39:48"
+          },
+          0,
+          null
+        ],
+        [
+          12,
+          "NIV-AUX",
+          "Nivel Auxiliar (r_nivel_aux)",
+          "%",
+          0.0,
+          100.0,
+          95.0,
+          90.0,
+          5.0,
+          2.0,
+          2.0,
+          null,
+          null,
+          {
+            "$": "dt",
+            "v": "2026-06-26 15:17:08"
+          },
+          0,
+          null
+        ]
+      ],
+      "data_included": true,
+      "rowcount": 12
+    },
+    "usuarios": {
+      "ddl": "CREATE TABLE `usuarios` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `username` varchar(50) NOT NULL,\n  `password_hash` varchar(255) NOT NULL,\n  `rol` enum('admin','operador','visualizador') DEFAULT 'operador',\n  `activo` tinyint(1) DEFAULT 1,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `username` (`username`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "username",
+        "password_hash",
+        "rol",
+        "activo"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    },
+    "valores_agregados": {
+      "ddl": "CREATE TABLE `valores_agregados` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(30) NOT NULL,\n  `valor_promedio` float NOT NULL,\n  `n_muestras` tinyint(4) DEFAULT 5,\n  `fuente` enum('simulacion','modbus') DEFAULT 'simulacion',\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`),\n  KEY `idx_va_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=15966 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
+      "columns": [
+        "id",
+        "instrumento",
+        "valor_promedio",
+        "n_muestras",
+        "fuente",
+        "timestamp"
+      ],
+      "rows": [],
+      "data_included": false,
+      "rowcount": null
+    }
   },
-  "calibracion_medidores": {
-   "ddl": "CREATE TABLE `calibracion_medidores` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `tipo` enum('wedge_gas','wedge_crudo','laminar') NOT NULL,\n  `parametro` varchar(50) NOT NULL,\n  `valor` float NOT NULL DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_tipo_param` (`tipo`,`parametro`)\n) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "tipo",
-    "parametro",
-    "valor",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     "wedge_gas",
-     "r_D_wedge_gas",
-     52.5,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     2,
-     "wedge_gas",
-     "r_h_wedge_gas",
-     34.13,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     3,
-     "wedge_gas",
-     "r_k_mp",
-     1.1,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     4,
-     "wedge_crudo",
-     "r_D_Wedge",
-     52.5,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     5,
-     "wedge_crudo",
-     "r_m",
-     0.3,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     6,
-     "wedge_crudo",
-     "r_K_wedge",
-     1.15,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     7,
-     "laminar",
-     "r_d_L",
-     0.012,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     8,
-     "laminar",
-     "r_L",
-     1.5,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     9,
-     "laminar",
-     "r_N_Tubos",
-     120.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     10,
-     "laminar",
-     "r_AK_L",
-     1.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     11,
-     "laminar",
-     "r_BK_L",
-     0.5,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ],
-    [
-     12,
-     "laminar",
-     "r_CK_L",
-     0.2,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:17:46"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 12
-  },
-  "canvas_layout": {
-   "ddl": "CREATE TABLE `canvas_layout` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `var_name` varchar(100) NOT NULL,\n  `var_label` varchar(100) NOT NULL DEFAULT '',\n  `color` varchar(30) NOT NULL DEFAULT 'blue',\n  `pos_x` int(11) NOT NULL DEFAULT 20,\n  `pos_y` int(11) NOT NULL DEFAULT 20,\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "var_name",
-    "var_label",
-    "color",
-    "pos_x",
-    "pos_y",
-    "updated_at"
-   ],
-   "rows": [],
-   "data_included": true,
-   "rowcount": 0
-  },
-  "configuracion_actual": {
-   "ddl": "CREATE TABLE `configuracion_actual` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `descripcion` varchar(100) DEFAULT NULL,\n  `modo` enum('Auto','Manual') DEFAULT 'Manual',\n  `PV` float DEFAULT 0,\n  `CV` float DEFAULT 0,\n  `SP` float DEFAULT 0,\n  `CV_manual` float DEFAULT 0,\n  `SP_manual` float DEFAULT 0,\n  `Kp` float DEFAULT 1,\n  `Ki` float DEFAULT 0.1,\n  `Kd` float DEFAULT 0.01,\n  `activo` tinyint(1) DEFAULT 1,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `instrumento` (`instrumento`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "instrumento",
-    "descripcion",
-    "modo",
-    "PV",
-    "CV",
-    "SP",
-    "CV_manual",
-    "SP_manual",
-    "Kp",
-    "Ki",
-    "Kd",
-    "activo",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     "PIC-01",
-     "Control de Presi\u00f3n - V\u00e1lvula Gas PCV-01",
-     "Manual",
-     115.265,
-     0.61,
-     50.0,
-     40.0,
-     0.0,
-     1.0,
-     0.1,
-     0.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:30:51"
-     }
-    ],
-    [
-     2,
-     "LIC-01",
-     "Control de Nivel - V\u00e1lvula Crudo LCV-01",
-     "Manual",
-     79.014,
-     2.0,
-     50.0,
-     10.0,
-     0.0,
-     1.0,
-     0.1,
-     0.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:27:54"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 2
-  },
-  "daq_ao_config": {
-   "ddl": "CREATE TABLE `daq_ao_config` (\n  `channel_addr` int(11) NOT NULL,\n  `v_name` varchar(64) NOT NULL,\n  `description` varchar(128) NOT NULL,\n  `scale_min` float DEFAULT 4000,\n  `scale_max` float DEFAULT 20000,\n  `enabled` tinyint(1) DEFAULT 1,\n  `modbus_addr` int(11) DEFAULT 32,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`channel_addr`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "channel_addr",
-    "v_name",
-    "description",
-    "scale_min",
-    "scale_max",
-    "enabled",
-    "modbus_addr",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     0,
-     "r_Local_2_O_Ch0Data",
-     "LCV-01 V\u00e1lvula Nivel   [AO CH0]",
-     4000.0,
-     20000.0,
-     1,
-     32,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:23:24"
-     }
-    ],
-    [
-     1,
-     "r_Local_2_O_Ch1Data",
-     "PCV-01 V\u00e1lvula Presi\u00f3n [AO CH1]",
-     4000.0,
-     20000.0,
-     1,
-     33,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:23:24"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 2
-  },
-  "daq_channel_config": {
-   "ddl": "CREATE TABLE `daq_channel_config` (\n  `channel_addr` tinyint(3) unsigned NOT NULL COMMENT 'Direcci\u00f3n Modbus del canal (0=CH:00...5=CH:05)',\n  `v_name` varchar(64) NOT NULL COMMENT 'Nombre de la variable en V (ej: r_Local_2_I_Ch0Data)',\n  `description` varchar(120) NOT NULL COMMENT 'Descripci\u00f3n del instrumento (ej: LIT-001 Nivel)',\n  `scale` float NOT NULL DEFAULT 1000 COMMENT 'Divisor Engineering Format (1000=mA, 10=bar...)',\n  `eu_min` float NOT NULL DEFAULT 4 COMMENT 'Valor EU m\u00ednimo (mA vivos min)',\n  `eu_max` float NOT NULL DEFAULT 20 COMMENT 'Valor EU m\u00e1ximo (mA vivos max)',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1=canal activo, 0=ignorado',\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `modbus_addr` tinyint(3) unsigned NOT NULL DEFAULT 0 COMMENT 'Direccion Modbus fisica asignada a esta variable V',\n  PRIMARY KEY (`channel_addr`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configuraci\u00f3n de canales AI Modbus DAQ'",
-   "columns": [
-    "channel_addr",
-    "v_name",
-    "description",
-    "scale",
-    "eu_min",
-    "eu_max",
-    "enabled",
-    "updated_at",
-    "modbus_addr"
-   ],
-   "rows": [
-    [
-     0,
-     "r_Local_2_I_Ch0Data",
-     "LIT-01 Transmisor de Nivel",
-     1000.0,
-     4.0,
-     20.0,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-10-08 08:24:26"
-     },
-     0
-    ],
-    [
-     1,
-     "r_Local_2_I_Ch1Data",
-     "FT-01 Caudal (DP Baja)",
-     1000.0,
-     4.0,
-     20.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-10-28 16:18:44"
-     },
-     1
-    ],
-    [
-     2,
-     "r_Local_2_I_Ch2Data",
-     "VORTEX_Q_01 Caudal Gas",
-     1000.0,
-     4.0,
-     20.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-06-24 15:53:19"
-     },
-     3
-    ],
-    [
-     3,
-     "r_Local_2_I_Ch3Data",
-     "FT-04 Caudal (DP Alta)",
-     1000.0,
-     4.0,
-     20.0,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-10-08 10:01:18"
-     },
-     4
-    ],
-    [
-     4,
-     "r_Local_4_I_Ch0Data",
-     "FT-02 DP Wedge",
-     1000.0,
-     4.0,
-     20.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-06-24 16:02:01"
-     },
-     5
-    ],
-    [
-     5,
-     "r_Local_4_I_Ch1Data",
-     "PT-02 Presion Aceite",
-     1000.0,
-     4.0,
-     20.0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-06-24 11:12:59"
-     },
-     5
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 6
-  },
-  "daq_connection_config": {
-   "ddl": "CREATE TABLE `daq_connection_config` (\n  `id` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'Siempre 1 \u2014 fila \u00fanica',\n  `port` varchar(20) NOT NULL DEFAULT 'COM3',\n  `baudrate` int(10) unsigned NOT NULL DEFAULT 9600,\n  `bytesize` tinyint(4) NOT NULL DEFAULT 8,\n  `parity` char(1) NOT NULL DEFAULT 'N' COMMENT 'N=Ninguno E=Par O=Impar',\n  `stopbits` tinyint(4) NOT NULL DEFAULT 1,\n  `timeout_ms` smallint(6) NOT NULL DEFAULT 80 COMMENT 'Timeout de respuesta en ms',\n  `slave_id` tinyint(3) unsigned NOT NULL DEFAULT 1,\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "port",
-    "baudrate",
-    "bytesize",
-    "parity",
-    "stopbits",
-    "timeout_ms",
-    "slave_id",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     "COM8",
-     9600,
-     8,
-     "N",
-     1,
-     80,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:11:46"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 1
-  },
-  "hart_channel_config": {
-   "ddl": "CREATE TABLE `hart_channel_config` (\n  `channel_idx` int(3) unsigned NOT NULL COMMENT 'Indice de slot (0 a 14)',\n  `v_name` varchar(64) NOT NULL COMMENT 'Nombre de la variable V (fija, ej: HART_CH0)',\n  `description` varchar(120) NOT NULL COMMENT 'Descripcion/Tag del instrumento',\n  `hart_device_index` tinyint(3) unsigned NOT NULL DEFAULT 0 COMMENT 'N en HART Device N del HG Tool (0-based). Determina la direccion Modbus: 1300 + N*10',\n  `hart_device_address` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'HART Device Address del HG Tool (1-15)',\n  `slave_id` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT 'ID de esclavo Modbus (1 a 15)',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1 COMMENT '1=activo, 0=deshabilitado/ignorado',\n  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `instrument_type` varchar(20) NOT NULL DEFAULT 'NONE' COMMENT 'Rol fijo del slot: LAMINAR_A, WEDGE_LIQ, WEDGE_GAS, LAMINAR_B, NIVEL, NONE',\n  PRIMARY KEY (`channel_idx`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Configuracion de canales Modbus HART'",
-   "columns": [
-    "channel_idx",
-    "v_name",
-    "description",
-    "hart_device_index",
-    "hart_device_address",
-    "slave_id",
-    "enabled",
-    "updated_at",
-    "instrument_type"
-   ],
-   "rows": [
-    [
-     0,
-     "HART_CH0",
-     "Medidor Laminar (LAMINAR A)",
-     2,
-     2,
-     2,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-10-28 16:13:10"
-     },
-     "LAMINAR_A"
-    ],
-    [
-     1,
-     "HART_CH1",
-     "Medidor tipo Cu\u251c\u2592a (Wedge) L\u251c\u00a1quido",
-     3,
-     3,
-     3,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:50:06"
-     },
-     "WEDGE_LIQ"
-    ],
-    [
-     2,
-     "HART_CH2",
-     "Medidor tipo Cu\u251c\u2592a (Wedge) Gas",
-     0,
-     0,
-     0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:21"
-     },
-     "WEDGE_GAS"
-    ],
-    [
-     3,
-     "HART_CH1",
-     "Medidor Laminar (LAMINAR B)",
-     0,
-     0,
-     0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:28"
-     },
-     "LAMINAR_B"
-    ],
-    [
-     4,
-     "HART_CH4",
-     "Nivel Separador (LIT-01)",
-     0,
-     0,
-     0,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-11-03 09:23:15"
-     },
-     "NIVEL"
-    ],
-    [
-     5,
-     "HART_CH5",
-     "Corte de agua ",
-     5,
-     5,
-     5,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-10-09 20:02:28"
-     },
-     "CORTE_AGUA"
-    ],
-    [
-     6,
-     "HART_CH6",
-     "Nivel Auxiliar",
-     6,
-     7,
-     7,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-10-09 20:11:45"
-     },
-     "NIVEL_AUXILIAR"
-    ],
-    [
-     7,
-     "HART_CH7",
-     "Instrumento HART 8",
-     7,
-     8,
-     8,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     8,
-     "HART_CH8",
-     "Instrumento HART 9",
-     8,
-     9,
-     9,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     9,
-     "HART_CH9",
-     "Instrumento HART 10",
-     9,
-     10,
-     10,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     10,
-     "HART_CH10",
-     "Instrumento HART 11",
-     10,
-     11,
-     11,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     11,
-     "HART_CH11",
-     "Instrumento HART 12",
-     11,
-     12,
-     12,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     12,
-     "HART_CH12",
-     "Instrumento HART 13",
-     12,
-     13,
-     13,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     13,
-     "HART_CH13",
-     "Instrumento HART 14",
-     13,
-     14,
-     14,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ],
-    [
-     14,
-     "HART_CH14",
-     "Instrumento HART 15",
-     14,
-     15,
-     15,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-05-28 15:56:07"
-     },
-     "NONE"
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 15
-  },
-  "historico_alarmas": {
-   "ddl": "CREATE TABLE `historico_alarmas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) DEFAULT NULL,\n  `descripcion` varchar(120) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `valor` float DEFAULT NULL,\n  `nivel` varchar(20) DEFAULT NULL,\n  `sp_activo` float DEFAULT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=331 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "instrumento",
-    "descripcion",
-    "unidad",
-    "valor",
-    "nivel",
-    "sp_activo",
-    "timestamp"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "historico_pruebas": {
-   "ddl": "CREATE TABLE `historico_pruebas` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `codigo_pozo` varchar(64) DEFAULT '',\n  `lugar` varchar(64) DEFAULT '',\n  `pozo` varchar(32) DEFAULT '',\n  `metodo` varchar(32) DEFAULT '',\n  `rpm` varchar(32) DEFAULT '',\n  `inyeccion` varchar(32) DEFAULT '',\n  `temp_yac` float DEFAULT 0,\n  `api_formacion` float DEFAULT 0,\n  `api_mezcla` float DEFAULT 0,\n  `api_diluente` float DEFAULT 0,\n  `caudal_diluente` float DEFAULT 0,\n  `duracion_horas` float DEFAULT 0,\n  `fecha_inicio` datetime NOT NULL,\n  `fecha_fin` datetime DEFAULT NULL,\n  `estado` varchar(20) DEFAULT 'En progreso',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "codigo_pozo",
-    "lugar",
-    "pozo",
-    "metodo",
-    "rpm",
-    "inyeccion",
-    "temp_yac",
-    "api_formacion",
-    "api_mezcla",
-    "api_diluente",
-    "caudal_diluente",
-    "duracion_horas",
-    "fecha_inicio",
-    "fecha_fin",
-    "estado"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "instrument_selection_config": {
-   "ddl": "CREATE TABLE `instrument_selection_config` (\n  `id` int(11) NOT NULL,\n  `b_Control_PID_Gas` tinyint(1) DEFAULT NULL,\n  `b_PID_POSIC_SW` tinyint(1) DEFAULT NULL,\n  `b_Sw_Wedge_Gas` tinyint(1) DEFAULT NULL,\n  `b_SW_DIL_MEDIDO_CALC` tinyint(1) DEFAULT NULL,\n  `b_Sw_Wedge_Gas_2` tinyint(1) DEFAULT NULL,\n  `b_SEL_LAMINAR` tinyint(1) DEFAULT NULL,\n  `b_SEL_T_baja` tinyint(1) DEFAULT NULL,\n  `b_sw_AM_Laminar_Wedge_x` tinyint(1) DEFAULT NULL,\n  `b_sw_AM_Laminar_Wedge_y` tinyint(1) DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `b_sel_tipo_instrum_dil` tinyint(1) DEFAULT 0,\n  `b_AUTO_GAS_01` tinyint(1) DEFAULT 0,\n  `b_SEL_VLV_GAS_01` tinyint(1) DEFAULT 0,\n  `b_DESHABILITA_PID` tinyint(1) DEFAULT 0,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "b_Control_PID_Gas",
-    "b_PID_POSIC_SW",
-    "b_Sw_Wedge_Gas",
-    "b_SW_DIL_MEDIDO_CALC",
-    "b_Sw_Wedge_Gas_2",
-    "b_SEL_LAMINAR",
-    "b_SEL_T_baja",
-    "b_sw_AM_Laminar_Wedge_x",
-    "b_sw_AM_Laminar_Wedge_y",
-    "updated_at",
-    "b_sel_tipo_instrum_dil",
-    "b_AUTO_GAS_01",
-    "b_SEL_VLV_GAS_01",
-    "b_DESHABILITA_PID"
-   ],
-   "rows": [
-    [
-     1,
-     0,
-     0,
-     1,
-     0,
-     1,
-     0,
-     0,
-     0,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-11-04 09:02:54"
-     },
-     0,
-     0,
-     0,
-     0
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 1
-  },
-  "lecturas_proceso": {
-   "ddl": "CREATE TABLE `lecturas_proceso` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `valor` float NOT NULL,\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  `prueba_id` int(11) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=1268789 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "instrumento",
-    "valor",
-    "timestamp",
-    "prueba_id"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "modbus_rtu_commands": {
-   "ddl": "CREATE TABLE `modbus_rtu_commands` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `device_id` int(11) NOT NULL,\n  `cmd_name` varchar(100) NOT NULL DEFAULT '',\n  `enabled` tinyint(1) NOT NULL DEFAULT 1,\n  `internal_address` varchar(100) NOT NULL DEFAULT '',\n  `poll_interval` int(11) NOT NULL DEFAULT 1,\n  `reg_count` int(11) NOT NULL DEFAULT 2,\n  `swap_code` varchar(30) NOT NULL DEFAULT 'No Change',\n  `node_address` int(11) NOT NULL DEFAULT 1,\n  `modbus_function` varchar(60) NOT NULL DEFAULT 'FC 3 - Read Holding Registers (4X)',\n  `mb_address` int(11) NOT NULL DEFAULT 0,\n  `num_variables` int(11) NOT NULL DEFAULT 1,\n  `sort_order` int(11) NOT NULL DEFAULT 0,\n  `created_at` datetime DEFAULT current_timestamp(),\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "device_id",
-    "cmd_name",
-    "enabled",
-    "internal_address",
-    "poll_interval",
-    "reg_count",
-    "swap_code",
-    "node_address",
-    "modbus_function",
-    "mb_address",
-    "num_variables",
-    "sort_order",
-    "created_at",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     2,
-     "test",
-     1,
-     "r_coriolis",
-     1,
-     6,
-     "Word Swap",
-     6,
-     "FC 3 - Read Holding Registers (4X)",
-     248,
-     3,
-     0,
-     {
-      "$": "dt",
-      "v": "2026-10-08 10:00:10"
-     },
-     {
-      "$": "dt",
-      "v": "2026-10-08 10:12:00"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 1
-  },
-  "modbus_rtu_devices": {
-   "ddl": "CREATE TABLE `modbus_rtu_devices` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `name` varchar(100) NOT NULL DEFAULT 'Dispositivo',\n  `port` varchar(20) NOT NULL DEFAULT 'COM3',\n  `baudrate` int(11) NOT NULL DEFAULT 9600,\n  `slave_id` int(11) NOT NULL DEFAULT 1,\n  `parity` varchar(2) NOT NULL DEFAULT 'N',\n  `stopbits` tinyint(4) NOT NULL DEFAULT 1,\n  `enabled` tinyint(1) NOT NULL DEFAULT 1,\n  `created_at` datetime DEFAULT current_timestamp(),\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "name",
-    "port",
-    "baudrate",
-    "slave_id",
-    "parity",
-    "stopbits",
-    "enabled",
-    "created_at",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     2,
-     "Nuevo Dispositivo",
-     "COM8",
-     9600,
-     1,
-     "N",
-     1,
-     1,
-     {
-      "$": "dt",
-      "v": "2026-10-08 09:59:02"
-     },
-     {
-      "$": "dt",
-      "v": "2026-10-08 09:59:02"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 1
-  },
-  "modbus_rtu_variables": {
-   "ddl": "CREATE TABLE `modbus_rtu_variables` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `command_id` int(11) NOT NULL,\n  `var_index` int(11) NOT NULL DEFAULT 0,\n  `var_name` varchar(100) NOT NULL DEFAULT '',\n  `var_label` varchar(100) NOT NULL DEFAULT '',\n  `is_process_var` tinyint(1) NOT NULL DEFAULT 0,\n  `current_val` double DEFAULT NULL,\n  `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "command_id",
-    "var_index",
-    "var_name",
-    "var_label",
-    "is_process_var",
-    "current_val",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     1,
-     0,
-     "",
-     "Variable 1",
-     0,
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-10-08 12:11:40"
-     }
-    ],
-    [
-     2,
-     1,
-     1,
-     "",
-     "Variable 2",
-     0,
-     77.182571,
-     {
-      "$": "dt",
-      "v": "2026-10-08 12:11:40"
-     }
-    ],
-    [
-     3,
-     1,
-     2,
-     "",
-     "Variable 3",
-     0,
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-10-08 12:11:40"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 3
-  },
-  "propiedades_config": {
-   "ddl": "CREATE TABLE `propiedades_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` float DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "parametro",
-    "valor",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     "r_API_1",
-     45.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:15:09"
-     }
-    ],
-    [
-     "r_API_2",
-     22.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:15:09"
-     }
-    ],
-    [
-     "r_API_formacion_BM",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_A_ds",
-     0.3265,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_Bo",
-     0.983213,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:58:09"
-     }
-    ],
-    [
-     "r_Bo2",
-     1.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_B_ds",
-     -1.07,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_caudal_dil_BM",
-     10.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 15:15:09"
-     }
-    ],
-    [
-     "r_C_ds",
-     -0.5339,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_D_ds",
-     0.01569,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_d_D_ref",
-     0.85,
-     {
-      "$": "dt",
-      "v": "2026-07-01 14:30:26"
-     }
-    ],
-    [
-     "r_d_Gas",
-     -3.81674,
-     {
-      "$": "dt",
-      "v": "2026-07-01 14:30:26"
-     }
-    ],
-    [
-     "r_d_Oil_ref",
-     0.985,
-     {
-      "$": "dt",
-      "v": "2026-07-01 14:30:26"
-     }
-    ],
-    [
-     "r_E_ds",
-     -0.05165,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_PA",
-     14.7,
-     {
-      "$": "dt",
-      "v": "2026-07-01 14:30:26"
-     }
-    ],
-    [
-     "r_Pc_Gas",
-     667.8,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_RE_L_M",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_RE_W_M",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-07-01 10:30:47"
-     }
-    ],
-    [
-     "r_Rso_PT",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_Rso_PT2",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_R_gas",
-     8.314,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_T_Yac_C",
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-06-30 14:01:16"
-     }
-    ],
-    [
-     "r_yg",
-     0.7,
-     {
-      "$": "dt",
-      "v": "2026-07-01 14:30:26"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 23
-  },
-  "prueba_configuracion": {
-   "ddl": "CREATE TABLE `prueba_configuracion` (\n  `id` int(11) NOT NULL,\n  `lugar` varchar(16) DEFAULT '',\n  `pozo` varchar(6) DEFAULT '',\n  `metodo` varchar(6) DEFAULT '',\n  `rpm` varchar(4) DEFAULT '',\n  `inyeccion` varchar(4) DEFAULT '',\n  `temp_yac` float DEFAULT 0,\n  `api_formacion` float DEFAULT 0,\n  `api_mezcla` float DEFAULT 0,\n  `api_diluente` float DEFAULT 0,\n  `caudal_diluente` float DEFAULT 0,\n  `duracion_horas` int(11) DEFAULT 0,\n  `combo_metodo` int(11) DEFAULT 0,\n  `combo_inyeccion` int(11) DEFAULT 0,\n  `fecha_dd` int(11) DEFAULT 0,\n  `fecha_mm` int(11) DEFAULT 0,\n  `fecha_aaaa` int(11) DEFAULT 0,\n  `hora_hh` int(11) DEFAULT 0,\n  `hora_mm` int(11) DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "lugar",
-    "pozo",
-    "metodo",
-    "rpm",
-    "inyeccion",
-    "temp_yac",
-    "api_formacion",
-    "api_mezcla",
-    "api_diluente",
-    "caudal_diluente",
-    "duracion_horas",
-    "combo_metodo",
-    "combo_inyeccion",
-    "fecha_dd",
-    "fecha_mm",
-    "fecha_aaaa",
-    "hora_hh",
-    "hora_mm",
-    "updated_at"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "prueba_pozo": {
-   "ddl": "CREATE TABLE `prueba_pozo` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `nombre_pozo` varchar(100) DEFAULT NULL,\n  `operador` varchar(100) DEFAULT NULL,\n  `observaciones` text DEFAULT NULL,\n  `fecha_inicio` datetime NOT NULL DEFAULT current_timestamp(),\n  `fecha_fin` datetime DEFAULT NULL,\n  `duracion_seg` int(11) DEFAULT 0,\n  `est_q_liquido` float DEFAULT 0,\n  `est_q_crudo` float DEFAULT 0,\n  `est_q_neto` float DEFAULT 0,\n  `est_q_diluente` float DEFAULT 0,\n  `est_q_agua` float DEFAULT 0,\n  `est_q_gas_std` float DEFAULT 0,\n  `q_liquido` float DEFAULT 0,\n  `q_crudo` float DEFAULT 0,\n  `q_neto` float DEFAULT 0,\n  `q_diluente` float DEFAULT 0,\n  `q_agua` float DEFAULT 0,\n  `q_gas` float DEFAULT 0,\n  `estado` enum('en_curso','completada','cancelada') DEFAULT 'en_curso',\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`),\n  KEY `idx_fecha` (`fecha_inicio`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "nombre_pozo",
-    "operador",
-    "observaciones",
-    "fecha_inicio",
-    "fecha_fin",
-    "duracion_seg",
-    "est_q_liquido",
-    "est_q_crudo",
-    "est_q_neto",
-    "est_q_diluente",
-    "est_q_agua",
-    "est_q_gas_std",
-    "q_liquido",
-    "q_crudo",
-    "q_neto",
-    "q_diluente",
-    "q_agua",
-    "q_gas",
-    "estado",
-    "updated_at"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "pvt_balance_config": {
-   "ddl": "CREATE TABLE `pvt_balance_config` (\n  `id` int(11) NOT NULL DEFAULT 1,\n  `pvt_mode` int(11) DEFAULT 0,\n  `temp_yac` float DEFAULT 0,\n  `rso` float DEFAULT 0,\n  `bo` float DEFAULT 1,\n  `api_form_real` float DEFAULT 0,\n  `api_form_teo` float DEFAULT 0,\n  `api_mez_real` float DEFAULT 0,\n  `api_mez_teo` float DEFAULT 0,\n  `api_dil_real` float DEFAULT 0,\n  `api_dil_teo` float DEFAULT 0,\n  `q_dil_real` float DEFAULT 0,\n  `q_dil_teo` float DEFAULT 0,\n  `q_net_real` float DEFAULT 0,\n  `q_net_teo` float DEFAULT 0,\n  `q_net_dil_real` float DEFAULT 0,\n  `q_net_dil_teo` float DEFAULT 0,\n  `q_agua_real` float DEFAULT 0,\n  `q_agua_teo` float DEFAULT 0,\n  `q_total_real` float DEFAULT 0,\n  `q_total_teo` float DEFAULT 0,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "pvt_mode",
-    "temp_yac",
-    "rso",
-    "bo",
-    "api_form_real",
-    "api_form_teo",
-    "api_mez_real",
-    "api_mez_teo",
-    "api_dil_real",
-    "api_dil_teo",
-    "q_dil_real",
-    "q_dil_teo",
-    "q_net_real",
-    "q_net_teo",
-    "q_net_dil_real",
-    "q_net_dil_teo",
-    "q_agua_real",
-    "q_agua_teo",
-    "q_total_real",
-    "q_total_teo",
-    "updated_at"
-   ],
-   "rows": [
-    [
-     1,
-     0,
-     0.0,
-     0.0,
-     1.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     {
-      "$": "dt",
-      "v": "2026-10-07 21:48:37"
-     }
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 1
-  },
-  "pvt_config": {
-   "ddl": "CREATE TABLE `pvt_config` (\n  `parametro` varchar(50) NOT NULL,\n  `valor` double NOT NULL,\n  PRIMARY KEY (`parametro`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "parametro",
-    "valor"
-   ],
-   "rows": [
-    [
-     "r_apiDil_real",
-     30.7
-    ],
-    [
-     "r_apiDil_teo",
-     30.7
-    ],
-    [
-     "r_apiForm_real",
-     9.3
-    ],
-    [
-     "r_apiForm_teo",
-     9.3
-    ],
-    [
-     "r_apiMez_real",
-     26.0
-    ],
-    [
-     "r_apiMez_teo",
-     25.8
-    ],
-    [
-     "r_Bo",
-     1.1158975155961754
-    ],
-    [
-     "r_qAgua_real",
-     450.0
-    ],
-    [
-     "r_qAgua_teo",
-     440.0
-    ],
-    [
-     "r_qDil_real",
-     0.0
-    ],
-    [
-     "r_qDil_teo",
-     0.0
-    ],
-    [
-     "r_qNetDil_real",
-     1500.0
-    ],
-    [
-     "r_qNetDil_teo",
-     1480.0
-    ],
-    [
-     "r_qNet_real",
-     1500.0
-    ],
-    [
-     "r_qNet_teo",
-     1480.0
-    ],
-    [
-     "r_qTotal_real",
-     1950.0
-    ],
-    [
-     "r_qTotal_teo",
-     1920.0
-    ],
-    [
-     "r_Rso_PT",
-     120.0
-    ],
-    [
-     "r_T_Yac_F",
-     150.0
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 19
-  },
-  "tabla_configuracion_alarma": {
-   "ddl": "CREATE TABLE `tabla_configuracion_alarma` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(20) NOT NULL,\n  `descripcion` varchar(100) DEFAULT NULL,\n  `unidad` varchar(20) DEFAULT NULL,\n  `minimo` float DEFAULT 0,\n  `maximo` float DEFAULT 100,\n  `SP_HH` float DEFAULT 95,\n  `SP_H` float DEFAULT 90,\n  `SP_L` float DEFAULT 10,\n  `SP_LL` float DEFAULT 5,\n  `DB` float DEFAULT 2,\n  `RAW_H` float DEFAULT NULL,\n  `RAW_L` float DEFAULT NULL,\n  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),\n  `modo_manual` tinyint(1) NOT NULL DEFAULT 0,\n  `valor_manual` float DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `instrumento` (`instrumento`)\n) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "instrumento",
-    "descripcion",
-    "unidad",
-    "minimo",
-    "maximo",
-    "SP_HH",
-    "SP_H",
-    "SP_L",
-    "SP_LL",
-    "DB",
-    "RAW_H",
-    "RAW_L",
-    "updated_at",
-    "modo_manual",
-    "valor_manual"
-   ],
-   "rows": [
-    [
-     1,
-     "FI-03",
-     "Caudal de Gas (FIT-03)",
-     "MSCFD",
-     0.0,
-     250.0,
-     230.0,
-     200.0,
-     5.0,
-     -1.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-06-18 16:38:43"
-     },
-     0,
-     null
-    ],
-    [
-     2,
-     "PI-01",
-     "Presi\u00f3n de Gas (PIT-01)",
-     "PSIG",
-     0.0,
-     600.0,
-     580.0,
-     550.0,
-     20.0,
-     10.0,
-     2.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:36"
-     },
-     0,
-     null
-    ],
-    [
-     3,
-     "TI-01",
-     "Temp. Crudo / Wedge (TIT-01)",
-     "\u00b0C",
-     0.0,
-     100.0,
-     95.0,
-     90.0,
-     5.0,
-     2.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:43"
-     },
-     0,
-     null
-    ],
-    [
-     4,
-     "LI-01",
-     "Nivel Separador (LIT-001)",
-     "%",
-     null,
-     null,
-     null,
-     null,
-     null,
-     null,
-     2.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-11-03 09:23:15"
-     },
-     0,
-     null
-    ],
-    [
-     5,
-     "PDI-01",
-     "DP Laminar A (PDT-01)",
-     "inH2O",
-     0.0,
-     1000.0,
-     950.0,
-     900.0,
-     10.0,
-     5.0,
-     2.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-10-28 16:18:44"
-     },
-     0,
-     null
-    ],
-    [
-     6,
-     "PDI-03",
-     "DP Laminar B (PDT-03)",
-     "inH2O",
-     0.0,
-     1000.0,
-     950.0,
-     900.0,
-     10.0,
-     5.0,
-     2.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-10-08 10:01:18"
-     },
-     1,
-     null
-    ],
-    [
-     7,
-     "PDI-02",
-     "DP Wedge L\u00edquido (PDT-02)",
-     "inH2O",
-     0.0,
-     250.0,
-     240.0,
-     220.0,
-     5.0,
-     2.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:40"
-     },
-     0,
-     null
-    ],
-    [
-     8,
-     "TI-02",
-     "Temp. Gas (TIT-02)",
-     "\u00b0C",
-     0.0,
-     100.0,
-     95.0,
-     90.0,
-     5.0,
-     2.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:45"
-     },
-     0,
-     null
-    ],
-    [
-     9,
-     "GAS-01",
-     "Fracci\u00f3n Gas Void \u2013 GVF",
-     "%",
-     0.0,
-     100.0,
-     95.0,
-     90.0,
-     5.0,
-     2.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-06-18 16:38:43"
-     },
-     0,
-     null
-    ],
-    [
-     10,
-     "VI-01",
-     "Viscosidad Crudo (VIT-01)",
-     "CP",
-     -2.0,
-     10.0,
-     9.5,
-     9.0,
-     0.5,
-     0.2,
-     0.1,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:46"
-     },
-     0,
-     null
-    ],
-    [
-     11,
-     "WC",
-     "Corte de Agua (r_WC)",
-     "%",
-     0.0,
-     100.0,
-     95.0,
-     90.0,
-     5.0,
-     2.0,
-     1.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-07-01 15:39:48"
-     },
-     0,
-     null
-    ],
-    [
-     12,
-     "NIV-AUX",
-     "Nivel Auxiliar (r_nivel_aux)",
-     "%",
-     0.0,
-     100.0,
-     95.0,
-     90.0,
-     5.0,
-     2.0,
-     2.0,
-     null,
-     null,
-     {
-      "$": "dt",
-      "v": "2026-06-26 15:17:08"
-     },
-     0,
-     null
-    ]
-   ],
-   "data_included": true,
-   "rowcount": 12
-  },
-  "usuarios": {
-   "ddl": "CREATE TABLE `usuarios` (\n  `id` int(11) NOT NULL AUTO_INCREMENT,\n  `username` varchar(50) NOT NULL,\n  `password_hash` varchar(255) NOT NULL,\n  `rol` enum('admin','operador','visualizador') DEFAULT 'operador',\n  `activo` tinyint(1) DEFAULT 1,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `username` (`username`)\n) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "username",
-    "password_hash",
-    "rol",
-    "activo"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  },
-  "valores_agregados": {
-   "ddl": "CREATE TABLE `valores_agregados` (\n  `id` bigint(20) NOT NULL AUTO_INCREMENT,\n  `instrumento` varchar(30) NOT NULL,\n  `valor_promedio` float NOT NULL,\n  `n_muestras` tinyint(4) DEFAULT 5,\n  `fuente` enum('simulacion','modbus') DEFAULT 'simulacion',\n  `timestamp` timestamp NOT NULL DEFAULT current_timestamp(),\n  PRIMARY KEY (`id`),\n  KEY `idx_va_instrumento_ts` (`instrumento`,`timestamp`)\n) ENGINE=InnoDB AUTO_INCREMENT=15966 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci",
-   "columns": [
-    "id",
-    "instrumento",
-    "valor_promedio",
-    "n_muestras",
-    "fuente",
-    "timestamp"
-   ],
-   "rows": [],
-   "data_included": false,
-   "rowcount": null
-  }
- },
- "content_hash": "92a0321ab614381b84c0b38b4402ae5da4b31c13f2d542148e82171c1dbe77a3",
- "checksum": "abb65536767e69dfa90885766a423484319af9bb0015fbe7c66511fde4a5e971"
+  "content_hash": "ac20d59366241016784a719b0ab99420d5ff9666e16939938e345351f2758e23",
+  "checksum": "f9f07965ff6b654a5cb8dabb25152481c6991ced9205edfa7027716244adeedb"
 }

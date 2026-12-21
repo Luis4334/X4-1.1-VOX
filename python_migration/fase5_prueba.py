@@ -6,6 +6,7 @@
 """
 
 import logging
+from datetime import datetime
 
 from global_vars import V
 from function_blocks import int2msg
@@ -27,7 +28,7 @@ def f06a_historico():
     En la versión ISaGRAF escribía hacia la tabla de datos del PLC.
     En Python: emite un log estructurado (integreable con BD/SCADA).
     """
-    logger.info(
+    logger.debug(
         "HISTORICO | Prueba=%s | t=%ds | Q_L=%.2f | Q_C=%.2f | Q_W=%.2f | Q_gas=%.2f",
         V.as_Codigo_pozo_16,
         V.ad_TIEMPO_prueba[7],
@@ -46,7 +47,7 @@ def f06b_data():
     Migrado de F06B_PRU.LSF.
     Empaqueta el snapshot de datos de proceso al momento de la prueba.
     """
-    logger.info(
+    logger.debug(
         "DATA | P_Gas=%.2f | T_Oil=%.2f | WC=%.2f | GVF=%.2f | API=%.2f",
         V.r_P_Gas, V.r_T_Oil_C, V.r_WC, V.r_GVoidF, V.r_API_2,
     )
@@ -164,25 +165,42 @@ def p06_prueba():
             ini = V.ad_TIEMPO_inicio_prueba[i]
             V.ad_TIEMPO_prueba[i] = src - ini
 
-    # Rung 11: tiempo total en segundos
-    V.ad_TIEMPO_prueba[7] = (V.ad_TIEMPO_prueba[2] * 86400
-                             + V.ad_TIEMPO_prueba[3] * 3600
-                             + V.ad_TIEMPO_prueba[4] * 60
-                             + V.ad_TIEMPO_prueba[5])
+    # Rung 11: tiempo total en segundos (cálculo de calendario exacto para cruces de mes/año)
+    if (V.b_Prueba_en_Progreso
+            and V.ad_TIEMPO_inicio_prueba[0] > 0
+            and len(V.ad_CLOCK) >= 6
+            and V.ad_CLOCK[0] > 0):
+        try:
+            dt_ini = datetime(
+                int(V.ad_TIEMPO_inicio_prueba[0]), int(V.ad_TIEMPO_inicio_prueba[1]),
+                int(V.ad_TIEMPO_inicio_prueba[2]), int(V.ad_TIEMPO_inicio_prueba[3]),
+                int(V.ad_TIEMPO_inicio_prueba[4]), int(V.ad_TIEMPO_inicio_prueba[5]),
+            )
+            dt_now = datetime(
+                int(V.ad_CLOCK[0]), int(V.ad_CLOCK[1]), int(V.ad_CLOCK[2]),
+                int(V.ad_CLOCK[3]), int(V.ad_CLOCK[4]), int(V.ad_CLOCK[5]),
+            )
+            V.ad_TIEMPO_prueba[7] = max(0, int((dt_now - dt_ini).total_seconds()))
+        except (ValueError, TypeError):
+            V.ad_TIEMPO_prueba[7] = (V.ad_TIEMPO_prueba[2] * 86400
+                                     + V.ad_TIEMPO_prueba[3] * 3600
+                                     + V.ad_TIEMPO_prueba[4] * 60
+                                     + V.ad_TIEMPO_prueba[5])
+    else:
+        V.ad_TIEMPO_prueba[7] = (V.ad_TIEMPO_prueba[2] * 86400
+                                 + V.ad_TIEMPO_prueba[3] * 3600
+                                 + V.ad_TIEMPO_prueba[4] * 60
+                                 + V.ad_TIEMPO_prueba[5])
 
-    # Rung 12: desglose H:MM:SS
-    t7 = float(V.ad_TIEMPO_prueba[7])
-    if t7 > 0:
-        horas  = t7 / 3600.0
-        h_int  = int(horas)
-        frac   = horas - h_int
-        m_frac = frac * 60.0
-        m_int  = int(m_frac)
-        s_frac = (m_frac - m_int) * 60.0
+    # Rung 12: desglose H:MM:SS (aritmética entera exacta sin pérdida de precisión float)
+    t7_int = int(V.ad_TIEMPO_prueba[7])
+    if t7_int > 0:
+        h_int, rem = divmod(t7_int, 3600)
+        m_int, s_int = divmod(rem, 60)
         V.ar_TIEMPO_prueba_TOTAL[3] = float(h_int)
-        V.ar_TIEMPO_prueba_TOTAL[4] = m_frac
+        V.ar_TIEMPO_prueba_TOTAL[4] = rem / 60.0
         V.ar_TIEMPO_prueba_TOTAL[5] = float(m_int)
-        V.ar_TIEMPO_prueba_TOTAL[6] = float(int(s_frac))
+        V.ar_TIEMPO_prueba_TOTAL[6] = float(s_int)
 
     # Rung 13-16: código de identificación y strings de fecha/hora (ONS)
     if (V.r_TIPO_EQUIPO == 1.0) and V.b_Prueba_en_Progreso and not V.b_Bit_8:

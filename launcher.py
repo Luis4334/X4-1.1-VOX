@@ -24,20 +24,77 @@ EXE_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path
 os.chdir(EXE_DIR)
 
 
+class _RotatingLogStream:
+    """Flujo thread-safe con rotación en caliente para ejecución continua 24h+."""
+
+    encoding = "utf-8"
+
+    def __init__(self, log_path, max_bytes=5 * 1024 * 1024):
+        self._path = log_path
+        self._bak_path = log_path + ".bak"
+        self._max_bytes = max_bytes
+        self._lock = threading.Lock()
+        self._stream = None
+        self._size = 0
+        self._open_stream()
+
+    def _open_stream(self):
+        if os.path.exists(self._path) and os.path.getsize(self._path) >= self._max_bytes:
+            self._rotate_files()
+        self._stream = open(self._path, "a", encoding="utf-8", errors="replace", buffering=1)
+        try:
+            self._size = os.path.getsize(self._path)
+        except OSError:
+            self._size = 0
+
+    def _rotate_files(self):
+        if os.path.exists(self._bak_path):
+            os.remove(self._bak_path)
+        if os.path.exists(self._path):
+            os.replace(self._path, self._bak_path)
+
+    def write(self, data):
+        if not data:
+            return 0
+        text = data if isinstance(data, str) else str(data)
+        n_bytes = len(text.encode("utf-8", errors="replace"))
+        with self._lock:
+            try:
+                if self._size > 0 and (self._size + n_bytes) > self._max_bytes:
+                    self._stream.close()
+                    self._rotate_files()
+                    self._stream = open(self._path, "a", encoding="utf-8", errors="replace", buffering=1)
+                    self._size = 0
+                self._stream.write(text)
+                self._size += n_bytes
+            except OSError:
+                pass
+        return len(text)
+
+    def flush(self):
+        with self._lock:
+            try:
+                if self._stream:
+                    self._stream.flush()
+            except OSError:
+                pass
+
+    def isatty(self):
+        return False
+
+    def reconfigure(self, **kwargs):
+        return None
+
+
 def _setup_windowless_streams():
     """En modo sin consola (console=False), sys.stdout/sys.stderr son None en Windows.
-    Redirige ambos a x4_vox.log (rotando a .bak si supera 5 MB) para evitar errores
-    en print(), logging, Flask y Werkzeug."""
+    Redirige ambos a x4_vox.log con rotación en caliente cada 5 MB para evitar errores
+    en print(), logging, Flask y Werkzeug y prevenir crecimiento ilimitado."""
     if sys.stdout is not None and sys.stderr is not None:
         return
     log_path = os.path.join(EXE_DIR, "x4_vox.log")
     try:
-        if os.path.exists(log_path) and os.path.getsize(log_path) > 5 * 1024 * 1024:
-            bak_path = log_path + ".bak"
-            if os.path.exists(bak_path):
-                os.remove(bak_path)
-            os.replace(log_path, bak_path)
-        stream = open(log_path, "a", encoding="utf-8", errors="replace", buffering=1)
+        stream = _RotatingLogStream(log_path, max_bytes=5 * 1024 * 1024)
     except OSError:
         stream = open(os.devnull, "w", encoding="utf-8", errors="replace")
     if sys.stdout is None:

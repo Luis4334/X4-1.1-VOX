@@ -334,7 +334,7 @@ Permite descargar los históricos de proceso y resultados de pruebas en formato 
 
 #### Contenido del archivo `.xlsx` descargado
 
-- **Hoja 1 (`Lecturas Históricas`)**: Encabezado del reporte, sección `DATOS DE LA PRUEBA DE POZO` (o `RANGO DE FECHAS SELECCIONADO`), tabla de `INFORMACIÓN DE INSTRUMENTOS (TAGS)` y tabla cronológica `HISTÓRICO DE LECTURAS (DATOS DE PROCESO)` hasta **15,000** filas. Las columnas incluidas dependen exactamente de lo marcado en **`Configuracion` → `Config de Reporte`**.
+- **Hoja 1 (`Lecturas Históricas`)**: Encabezado del reporte, sección `DATOS DE LA PRUEBA DE POZO` (o `RANGO DE FECHAS SELECCIONADO`), tabla de `INFORMACIÓN DE INSTRUMENTOS (TAGS)` y tabla cronológica `HISTÓRICO DE LECTURAS (DATOS DE PROCESO)` sin límite de 15,000 filas (soporta pruebas continuas de 24 h, 48 h, 72 h+). Las columnas incluidas dependen exactamente de lo marcado en **`Configuracion` → `Config de Reporte`**.
 - **Hoja 2 (`Condiciones y Valores`)** *(incluida si está activa en `Config de Reporte`)*: Tres bloques paralelos con `VALORES ACTUALES`, `CONDICIONES DE LÍNEA` y `CONDICIONES ESTÁNDAR`.
 
 ---
