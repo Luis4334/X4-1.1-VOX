@@ -21,7 +21,7 @@ import threading
 import csv
 import io
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Flask, jsonify, request, send_from_directory, Response, send_file
 from flask_socketio import SocketIO, emit
@@ -154,7 +154,7 @@ def _get_hart_channels_cached():
 def _build_hart_live_payload():
     """Construye el payload de estado global y canales HART desde la caché en RAM."""
     import time as _time
-    from datetime import datetime
+    from datetime import datetime, timedelta
     from comunicacion_hart import get_hart_stats
 
     def _zero_pvs():
@@ -1769,6 +1769,7 @@ _CALIB_WRITABLE = {
     # Wedge Crudo
     "r_D_Wedge", "r_m",
     "r_K_wedge_A", "r_K_wedge_B", "r_K_wedge_C", "r_K_wedge_D",
+    "r_K_wedge_manual", "b_Wedge_Modo_K_Manual",
     # Laminar
     "r_d_L", "r_L", "r_N_Tubos",
     "r_AK_L", "r_BK_L", "r_CK_L",
@@ -1795,6 +1796,8 @@ def get_calibracion():
         "r_K_wedge_B":    getattr(V, "r_K_wedge_B", 0.0),
         "r_K_wedge_C":    getattr(V, "r_K_wedge_C", 0.0),
         "r_K_wedge_D":    getattr(V, "r_K_wedge_D", 1.0),
+        "r_K_wedge_manual": float(getattr(V, "r_K_wedge_manual", getattr(V, "r_K_wedge", 1.0))),
+        "b_Wedge_Modo_K_Manual": bool(getattr(V, "b_Wedge_Modo_K_Manual", False)),
         "r_K_wedge":      round(getattr(V, "r_K_wedge", 1.0), 6),
         "r_DP_W":         float(getattr(V, "r_DP_W", 0.0)),
         "r_PDT_02":       round(getattr(V, "r_PDT_02",  0.0), 3),      # solo lectura
@@ -1821,20 +1824,19 @@ def set_calibracion():
     d = request.get_json() or {}
     updated = []
     for key, val in d.items():
-        if key in _CALIB_WRITABLE and hasattr(V, key):
+        if key not in _CALIB_WRITABLE or not hasattr(V, key):
+            continue
+        if key == "b_Wedge_Modo_K_Manual":
+            setattr(V, key, bool(val))
+            updated.append(key)
+        else:
             try:
                 setattr(V, key, float(val))
                 updated.append(key)
             except (TypeError, ValueError):
                 pass
-    if any(k in updated for k in ("r_K_wedge_A", "r_K_wedge_B", "r_K_wedge_C", "r_K_wedge_D")):
-        dp_w = float(getattr(V, "r_DP_W", 0.0))
-        V.r_K_wedge = (
-            float(getattr(V, "r_K_wedge_A", 0.0)) * (dp_w ** 3)
-            + float(getattr(V, "r_K_wedge_B", 0.0)) * (dp_w ** 2)
-            + float(getattr(V, "r_K_wedge_C", 0.0)) * dp_w
-            + float(getattr(V, "r_K_wedge_D", 1.0))
-        )
+    if getattr(V, "b_Wedge_Modo_K_Manual", False):
+        V.r_K_wedge = float(getattr(V, "r_K_wedge_manual", V.r_K_wedge))
     if updated:
         try:
             from fase1_sistema import save_retained_vars
@@ -6122,6 +6124,276 @@ def canvas_layout_save():
     except Exception as e:
         logger.error(f"[CanvasLayout] Error guardando layout: {e}")
         return jsonify({"error": str(e)}), 500
+
+
+# ─────────────────────────────────────────────────────────────
+# Histórico de tendencias (1h / 2h / 4h / 8h / 24h)
+# ─────────────────────────────────────────────────────────────
+
+_TREND_KEY_TO_DB_TAG = {
+    "r_WC": "WC",
+    "r_GVoidF": "GAS-01",
+    "r_T_Gas": "TI-02",
+    "r_T_Oil_C": "TI-01",
+    "r_P_Gas": "PI-01",
+    "r_v_oil_medida": "VI-01",
+    "r_LIT_001": "LI-01",
+    "r_Q_gas_STD": "FI-03",
+    "Q_Liq": "Q_LIQ",
+    "Q_Crudo": "Q_CRUDO",
+    "Q_Neto": "Q_NETO",
+    "Q_Dil": "Q_DIL",
+    "Q_Agua": "Q_AGUA",
+    "Q_Gas": "Q_GAS",
+}
+
+
+def _parse_trend_ts(raw_ts):
+    """Convierte un timestamp de BD (datetime o str) a datetime local naive."""
+    if isinstance(raw_ts, datetime):
+        return raw_ts.replace(tzinfo=None)
+    s = str(raw_ts or "").strip()
+    if not s:
+        return None
+    s = s.replace("T", " ")
+    if "." in s:
+        s = s.split(".", 1)[0]
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+@app.route("/api/tendencias", methods=["GET"])
+def get_tendencias():
+    try:
+        horas = float(request.args.get("horas", "1.0"))
+    except (ValueError, TypeError):
+        horas = 1.0
+    horas = max(0.05, min(168.0, horas))
+
+    solo_prueba = request.args.get("solo_prueba", "0") in ("1", "true", "True")
+
+    default_keys = [
+        "r_WC", "r_GVoidF", "r_T_Gas", "r_T_Oil_C", "r_P_Gas", "r_v_oil_medida",
+        "Q_Liq", "Q_Crudo", "Q_Agua", "Q_Neto", "Q_Gas", "Q_Dil",
+    ]
+    vars_param = (request.args.get("vars") or "").strip()
+    if vars_param:
+        req_keys = [v.strip() for v in vars_param.split(",") if v.strip()]
+    else:
+        req_keys = default_keys
+
+    # Deduplicar conservando orden
+    seen_k = set()
+    req_keys = [k for k in req_keys if not (k in seen_k or seen_k.add(k))]
+    if not req_keys:
+        req_keys = default_keys
+
+    if horas <= 1.0:
+        bucket_sec = 15
+    elif horas <= 2.0:
+        bucket_sec = 30
+    elif horas <= 4.0:
+        bucket_sec = 60
+    elif horas <= 8.0:
+        bucket_sec = 120
+    elif horas <= 24.0:
+        bucket_sec = 300
+    else:
+        bucket_sec = max(300, int((horas * 3600) // 300))
+
+    prueba_activa = bool(getattr(V, "b_Prueba_en_Progreso", False))
+    active_id = _ACTIVE_PRUEBA_ID
+
+    if solo_prueba and not active_id:
+        return jsonify({
+            "ok": True,
+            "horas": horas,
+            "bucket_sec": bucket_sec,
+            "solo_prueba": True,
+            "prueba_activa": prueba_activa,
+            "prueba_id": None,
+            "count": 0,
+            "labels": [],
+            "timestamps": [],
+            "series": {k: [] for k in req_keys},
+        })
+
+    key_to_tag = {k: _TREND_KEY_TO_DB_TAG.get(k, k) for k in req_keys}
+    db_tags = list(dict.fromkeys(key_to_tag.values()))
+
+    cutoff_str = (datetime.now() - timedelta(hours=horas)).strftime("%Y-%m-%d %H:%M:%S")
+    ph = ", ".join(["%s"] * len(db_tags))
+    where = [f"instrumento IN ({ph})", "timestamp >= %s"]
+    params = list(db_tags) + [cutoff_str]
+
+    if solo_prueba and active_id:
+        where.append("prueba_id = %s")
+        params.append(active_id)
+
+    where_sql = " AND ".join(where)
+    if bucket_sec >= 60:
+        sql = (
+            f"SELECT instrumento, SUBSTR(timestamp, 1, 16) AS ts_key, AVG(valor) AS avg_val "
+            f"FROM lecturas_proceso WHERE {where_sql} "
+            f"GROUP BY instrumento, ts_key ORDER BY ts_key ASC"
+        )
+    else:
+        sql = (
+            f"SELECT instrumento, timestamp AS ts_key, valor AS avg_val "
+            f"FROM lecturas_proceso WHERE {where_sql} "
+            f"ORDER BY timestamp ASC"
+        )
+
+    try:
+        rows = db_exec(sql, tuple(params), fetch=True) or []
+    except Exception as e:
+        logger.error(f"[Tendencias] Error consultando lecturas_proceso: {e}")
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+    # Agrupar por bucket temporal y tag
+    buckets = {}  # b_epoch -> { db_tag: [sum, count] }
+    for r in rows:
+        tag = r.get("instrumento")
+        dt = _parse_trend_ts(r.get("ts_key"))
+        if dt is None or not tag:
+            continue
+        try:
+            val = float(r.get("avg_val"))
+        except (ValueError, TypeError):
+            continue
+        if not math.isfinite(val):
+            continue
+        ts_epoch = dt.timestamp()
+        b_epoch = int(ts_epoch // bucket_sec) * bucket_sec
+        b_map = buckets.get(b_epoch)
+        if b_map is None:
+            b_map = {}
+            buckets[b_epoch] = b_map
+        acc = b_map.get(tag)
+        if acc is None:
+            b_map[tag] = [val, 1]
+        else:
+            acc[0] += val
+            acc[1] += 1
+
+    sorted_epochs = sorted(buckets.keys())
+    if horas > 12:
+        lbl_fmt = "%d/%m %H:%M"
+    elif bucket_sec >= 60:
+        lbl_fmt = "%H:%M"
+    else:
+        lbl_fmt = "%H:%M:%S"
+
+    labels = []
+    iso_ts = []
+    series = {k: [] for k in req_keys}
+
+    for ep in sorted_epochs:
+        dt = datetime.fromtimestamp(ep)
+        labels.append(dt.strftime(lbl_fmt))
+        iso_ts.append(dt.strftime("%Y-%m-%d %H:%M:%S"))
+        b_map = buckets[ep]
+        for k in req_keys:
+            acc = b_map.get(key_to_tag[k])
+            if acc and acc[1] > 0:
+                series[k].append(round(acc[0] / acc[1], 4))
+            else:
+                series[k].append(None)
+
+    return jsonify({
+        "ok": True,
+        "horas": horas,
+        "bucket_sec": bucket_sec,
+        "solo_prueba": solo_prueba,
+        "prueba_activa": prueba_activa,
+        "prueba_id": active_id,
+        "count": len(sorted_epochs),
+        "labels": labels,
+        "timestamps": iso_ts,
+        "series": series,
+    })
+
+
+# ─────────────────────────────────────────────────────────────
+# Visibilidad editable de tags predeterminados del P&ID
+# ─────────────────────────────────────────────────────────────
+
+_PID_TAGS_VIS_FILE = os.path.join(APP_DIR, "pid_tags_visibility.json")
+_PID_DEFAULT_TAG_KEYS = (
+    "lit_01",
+    "fit_03",
+    "pit_01",
+    "tit_02",
+    "laminar_a",
+    "wedge",
+    "wedge_presion",
+    "tit_01",
+    "wc",
+    "vit_01",
+    "gas_01",
+    "coriolis_density",
+    "coriolis_temp",
+    "coriolis_flow",
+    "pic_01",
+    "lic_01",
+)
+
+
+def _load_pid_tags_visibility() -> dict:
+    """Retorna {tag_key: bool} para los 16 tags predeterminados del P&ID (todos visibles por defecto)."""
+    cfg = {k: True for k in _PID_DEFAULT_TAG_KEYS}
+    try:
+        with open(_PID_TAGS_VIS_FILE, "r", encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            for k in _PID_DEFAULT_TAG_KEYS:
+                if k in saved:
+                    cfg[k] = bool(saved[k])
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logger.warning(f"[PidTagsVis] Error leyendo {_PID_TAGS_VIS_FILE}: {e}")
+    return cfg
+
+
+@app.route("/api/pid_tags_visibility", methods=["GET"])
+def get_pid_tags_visibility():
+    return jsonify({"ok": True, "tags": _load_pid_tags_visibility()})
+
+
+@app.route("/api/pid_tags_visibility", methods=["POST"])
+def save_pid_tags_visibility():
+    data = request.get_json(silent=True) or {}
+    incoming = data.get("tags") if isinstance(data.get("tags"), dict) else data
+    cfg = _load_pid_tags_visibility()
+    if isinstance(incoming, dict):
+        for k in _PID_DEFAULT_TAG_KEYS:
+            if k in incoming:
+                cfg[k] = bool(incoming[k])
+    tmp_path = _PID_TAGS_VIS_FILE + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, _PID_TAGS_VIS_FILE)
+    except Exception as e:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+        logger.error(f"[PidTagsVis] Error guardando visibilidad: {e}")
+        return jsonify({"ok": False, "error": str(e)}), 500
+    try:
+        socketio.emit("pid_tags_visibility_updated", {"tags": cfg})
+    except Exception:
+        pass
+    return jsonify({"ok": True, "tags": cfg})
 
 
 # ─────────────────────────────────────────────────────────────

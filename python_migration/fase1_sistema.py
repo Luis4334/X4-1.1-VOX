@@ -77,6 +77,8 @@ def _load_retained_vars():
                 V.r_K_wedge_B = 0.0
                 V.r_K_wedge_C = 0.0
                 V.r_K_wedge_D = float(data['r_K_wedge'])
+            if 'r_K_wedge_manual' not in data and 'r_K_wedge' in data:
+                V.r_K_wedge_manual = float(data['r_K_wedge'])
             logger.info(f"Variables retenidas cargadas: {len(data)} variables")
         except Exception as e:
             logger.warning(f"Error cargando variables retenidas: {e}")
@@ -108,7 +110,8 @@ def save_retained_vars():
         # Proceso
         'r_S_Oil_ref', 'r_PA', 'r_API_formacion_BM', 'r_API_1', 'r_API_2',
         'r_falla_presion_gas', 'r_falla_presion_crudo',
-        'r_D_Wedge', 'r_K_wedge', 'r_K_wedge_A', 'r_K_wedge_B', 'r_K_wedge_C', 'r_K_wedge_D', 'r_T_Yac_C',
+        'r_D_Wedge', 'r_K_wedge', 'r_K_wedge_manual', 'b_Wedge_Modo_K_Manual',
+        'r_K_wedge_A', 'r_K_wedge_B', 'r_K_wedge_C', 'r_K_wedge_D', 'r_T_Yac_C',
         'r_m', 'r_d_L', 'r_L', 'r_N_Tubos', 'r_AK_L', 'r_BK_L', 'r_CK_L',
         'r_D_wedge_gas', 'r_h_wedge_gas', 'r_k_mp', 'r_K_wedge_gas',
         'r_Rso_PT2', 'r_Bo2',

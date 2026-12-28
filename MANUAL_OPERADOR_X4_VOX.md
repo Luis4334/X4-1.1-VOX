@@ -206,6 +206,7 @@ Permite agregar tarjetas personalizadas sobre la imagen P&ID para mostrar variab
 4. **Botón `＋ Agregar al P&ID`**: Coloca la nueva tarjeta sobre el lienzo P&ID y la guarda en base de datos.
 5. **Lista rápida `Variables Disponibles`**: Muestra todas las variables disponibles con su valor actualizado cada **2 segundos**. Hacer clic sobre cualquier fila rellena automáticamente los campos `Fuente / Variable` y `Etiqueta` para ahorrar tiempo.
 6. **Lista `En el P&ID`**: Enumera todas las tarjetas ya colocadas, con su color, valor en vivo, botón individual `✕` para eliminar una tarjeta y botón **`🗑 Limpiar`** (pide confirmación) para borrar todas las tarjetas personalizadas.
+7. **Panel `👁️ Tags de Proceso (P&ID)`**: Permite **ocultar o mostrar** de forma editable cualquiera de los 15 tags predeterminados del diagrama (`LIT-01`, `FIT-03`, `PIT-01`, `TIT-02`, `Laminar A`, `Wedge`, `TIT-01`, `WC`, `VIT-01`, `A %GAS-01`, `Coriolis`, `PIC-01` y `LIC-01`), con botones rápidos **`Todos`** y **`Ninguno`**. Los cambios se guardan automáticamente (`pid_tags_visibility.json`) y se sincronizan en tiempo real con **`Inicio / Proceso`**.
 
 ### 3.2 Panel Derecho — Editor Visual de Posiciones sobre P&ID
 
@@ -467,12 +468,15 @@ Contiene los parámetros geométricos y coeficientes polinomiales de calibració
    - Editables: `D (mm)`, `h (mm)`, `Factor de Calibración`.
    - Solo lectura: `DP (inH₂O)`, `β (Beta)`, `Ao (mm²)`, `Y1`.
 2. **Panel `Calibración Wedge Crudo`**:
-   - Editables: `Diámetro Tubo (mm)`, `Relación H/D`, `Factor A`, `Factor B`, `Factor C`, `Factor D`.
-   - Solo lectura: `Calibración K` (`A·ΔP³ + B·ΔP² + C·ΔP + D`), `Delta P (inH₂O)`, `Reynolds`, `Tasa Mezcla (BPD)`.
+   - Editables comunes: `Diámetro Tubo (mm)`, `Relación H/D`.
+   - Selector de **`Método de Cálculo`**:
+     - **`Polinomio Qliq (A..D)`**: editables `Factor A`, `Factor B`, `Factor C`, `Factor D`; calcula `Q Polinomio (BPD) = max(0, A·ΔP³ + B·ΔP² + C·ΔP + D)` (con `ΔP` en `inH₂O`) y luego aplica `(1 - GVF/100)` para obtener **`Tasa Líquido (BPD)`**.
+     - **`Factor K Manual`**: editable **`Factor de Calibración K`** directo del usuario aplicado en la ecuación física de la cuña (conserva guardados los factores `A..D`).
+   - Solo lectura: `Q Polinomio (BPD)` (en modo polinomio), `Delta P (inH₂O)`, `Reynolds`, `Tasa Líquido (BPD)`.
 3. **Panel `Calibración Laminar`**:
    - Editables: `Diámetro Tubo (m)`, `Largo de Tubo (m)`, `Número de Tubos`, `Factor A`, `Factor B`, `Factor C`.
    - Solo lectura: `DP Baja (inH₂O)`, `DP Alta (inH₂O)`, `Reynolds`, `Tasa Mezcla (BPD)`.
-- **Botón `💾 Guardar Todo`**: Escribe todos los parámetros en memoria `V`, recalcula de inmediato `K` de Wedge y persiste en disco (`retained_vars.json`). *(No existen botones de tarar/cero ni restaurar defecto).*
+- **Botón `💾 Guardar Todo`**: Escribe todos los parámetros y el método de Wedge Crudo en memoria `V` y persiste en disco (`retained_vars.json`). *(No existen botones de tarar/cero ni restaurar defecto).*
 
 ---
 

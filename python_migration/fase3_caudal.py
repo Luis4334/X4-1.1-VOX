@@ -159,21 +159,28 @@ def f04c_caudal_wedge():
     # Rung 6: coeficiente de descarga Cd
     V.r_Cd_Beta = 0.5433 + 0.2453 * (1.0 - safe_pow(V.r_Beta_cd, 2.0))
 
-    # Rung 6b: factor de calibración K del Wedge (polinomio cúbico en DP_W [inH2O], FO-DIS-007)
-    # K = A * (DP_W)^3 + B * (DP_W)^2 + C * (DP_W) + D
-    dp_w = V.r_DP_W
-    V.r_K_wedge = (V.r_K_wedge_A * safe_pow(dp_w, 3.0)
-                   + V.r_K_wedge_B * safe_pow(dp_w, 2.0)
-                   + V.r_K_wedge_C * dp_w
-                   + V.r_K_wedge_D)
-
-    # Rung 7: caudal mezcla wedge (m³/s)
-    if V.r_d_m_PT != 0.0:
-        V.r_Q_Mezcla_W = (V.r_K_wedge * V.r_Cd_Beta
-                          * V.r_Ao_cd / 1_000_000.0
-                          * safe_sqrt(2.0 * V.r_DP_W * 248.84
-                                      / (V.r_d_m_PT * 1000.0))
-                          + V.r_AK_W / 543_600.0)
+    # Rung 6b / 7: caudal mezcla wedge (m³/s) según método seleccionado
+    if not getattr(V, "b_Wedge_Modo_K_Manual", False):
+        # Modo Polinomio directo en BPD: Q_mezcla_BPD = A·DP³ + B·DP² + C·DP + D
+        # Luego Rung 8-9 aplica (1 - GVF/100) para obtener Qliq final (r_Qb_Liquido_W)
+        dp_w = V.r_DP_W
+        q_poli_bpd = max(
+            0.0,
+            V.r_K_wedge_A * safe_pow(dp_w, 3.0)
+            + V.r_K_wedge_B * safe_pow(dp_w, 2.0)
+            + V.r_K_wedge_C * dp_w
+            + V.r_K_wedge_D,
+        )
+        V.r_Q_Mezcla_W = q_poli_bpd / (3600.0 * 151.0)
+    else:
+        # Modo Factor K Manual (usuario): ecuación física de la cuña
+        V.r_K_wedge = float(getattr(V, "r_K_wedge_manual", V.r_K_wedge))
+        if V.r_d_m_PT != 0.0:
+            V.r_Q_Mezcla_W = (V.r_K_wedge * V.r_Cd_Beta
+                              * V.r_Ao_cd / 1_000_000.0
+                              * safe_sqrt(2.0 * V.r_DP_W * 248.84
+                                          / (V.r_d_m_PT * 1000.0))
+                              + V.r_AK_W / 543_600.0)
 
     # Rung 8-9: líquido wedge
     V.r_Q_Liquido_W = (1.0 - V.r_GVoidF / 100.0) * V.r_Q_Mezcla_W

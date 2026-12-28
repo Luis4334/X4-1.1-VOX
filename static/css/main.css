@@ -27,26 +27,26 @@
 }
 
 :root.light-theme {
-  --bg-primary:    #f8fafc;
-  --bg-surface:    #ffffff;
-  --bg-card:       #f1f5f9;
-  --bg-tag:        #1f6fc6;
-  --bg-tag-warn:   #e6a817;
-  --accent-blue:   #2563eb;
-  --accent-steel:  #0284c7;
-  --accent-yellow: #d97706;
-  --accent-green:  #16a34a;
-  --accent-red:    #dc2626;
-  --accent-orange: #ea580c;
-  --text-primary:  #1e293b;
-  --text-secondary:#64748b;
-  --text-mono:     #0f172a;
-  --border:        #cbd5e1;
-  --border-accent: #3b82f6;
-  --pipe-color:    #64748b;
-  --pipe-oil:      #b45309;
-  --pipe-gas:      #0369a1;
-  --shadow-lg:     0 8px 32px rgba(0,0,0,0.1);
+  --bg-primary:    #FFFFFF;
+  --bg-surface:    #F5F5F5;
+  --bg-card:       #F5F5F5;
+  --bg-tag:        #2043F3;
+  --bg-tag-warn:   #FF9800;
+  --accent-blue:   #2043F3;
+  --accent-steel:  #1733C9;
+  --accent-yellow: #FF9800;
+  --accent-green:  #16A34A;
+  --accent-red:    #DC2626;
+  --accent-orange: #FF9800;
+  --text-primary:  #212121;
+  --text-secondary:#5A6270;
+  --text-mono:     #172B4D;
+  --border:        #DCDFE6;
+  --border-accent: #2043F3;
+  --pipe-color:    #64748B;
+  --pipe-oil:      #B45309;
+  --pipe-gas:      #0369A1;
+  --shadow-lg:     0 8px 28px rgba(15, 23, 42, 0.12);
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1504,5 +1504,218 @@ html, body {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* =====================================================
+   LIGHT MODE POLISH & CONTRASTING SIDEBAR
+   Paleta base: Fondo #FFFFFF | Superficie #F5F5F5
+                Primario #2043F3 | Secundario #FF9800 | Texto #212121
+   ===================================================== */
+
+/* Header & theme toggle */
+:root.light-theme .hdr {
+  background: #F5F5F5;
+  border-bottom: 3px solid #FF9800;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+:root.light-theme .hdr-clock {
+  color: #212121;
+  font-weight: 700;
+}
+:root.light-theme .theme-toggle-btn {
+  background: #FFFFFF;
+  border-color: #DCDFE6;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+:root.light-theme .theme-toggle-btn:hover {
+  background: #EAECEF;
+  border-color: #2043F3;
+}
+
+/* Sidebar contrastante (navy profundo acorde a #2043F3 y #FF9800) */
+:root.light-theme .sidebar-nav {
+  background: linear-gradient(180deg, #132044 0%, #0D1633 100%);
+  border-right: 1px solid #1E3060;
+  box-shadow: 2px 0 12px rgba(13, 22, 51, 0.14);
+}
+:root.light-theme .sidebar-toggle {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+:root.light-theme .sidebar-toggle:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+:root.light-theme .sidebar-footer {
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+:root.light-theme .sidebar-nav .nav-side-idle {
+  color: #CBD5E8;
+}
+:root.light-theme .sidebar-nav .nav-side-idle:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #FFFFFF;
+}
+:root.light-theme .sidebar-nav .nav-side-active {
+  background: #2043F3;
+  color: #FFFFFF;
+  box-shadow: 0 2px 10px rgba(32, 67, 243, 0.42);
+}
+:root.light-theme .sidebar-nav .nav-side-chevron {
+  color: #9FB2D4;
+}
+:root.light-theme .sidebar-nav .nav-side-active .nav-side-chevron {
+  color: #FFFFFF;
+}
+:root.light-theme .sidebar-nav .nav-sub-idle {
+  color: #B6C4DF;
+}
+:root.light-theme .sidebar-nav .nav-sub-idle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+:root.light-theme .sidebar-nav .nav-sub-active {
+  background: rgba(32, 67, 243, 0.28);
+  color: #FFFFFF;
+  border-left: 3px solid #FF9800;
+  padding-left: 9px;
+}
+
+/* Paneles de Calibración */
+:root.light-theme .calib-panel {
+  background: #FFFFFF;
+  border-color: #DCDFE6;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+:root.light-theme .calib-panel-header {
+  background: linear-gradient(135deg, #2043F3, #1733C9);
+  border-bottom-color: #1733C9;
+}
+:root.light-theme .calib-input {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+  color: #212121;
+}
+:root.light-theme .calib-input:focus {
+  border-color: #2043F3;
+  box-shadow: 0 0 0 2px rgba(32, 67, 243, 0.18);
+}
+:root.light-theme .calib-readonly {
+  background: #F5F5F5;
+  border-color: #DCDFE6;
+  color: #212121;
+}
+
+/* Tabla de Rangos y Alarmas */
+:root.light-theme .rangos-table-wrap {
+  background: #FFFFFF;
+  border-color: #DCDFE6;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+:root.light-theme .rangos-table td:first-child,
+:root.light-theme .td-tag {
+  color: #2043F3;
+}
+:root.light-theme .rangos-table tr:hover td {
+  background: rgba(32, 67, 243, 0.06);
+}
+:root.light-theme .live-ok {
+  color: #15803D;
+}
+:root.light-theme .live-dot.live-ok {
+  background: #16A34A;
+  box-shadow: 0 0 6px rgba(22, 163, 74, 0.55);
+}
+:root.light-theme .live-warn {
+  color: #D97706;
+}
+:root.light-theme .live-dot.live-warn {
+  background: #FF9800;
+  box-shadow: 0 0 6px rgba(255, 152, 0, 0.55);
+}
+:root.light-theme .live-alarm {
+  color: #DC2626;
+}
+:root.light-theme .live-badge {
+  color: #15803D;
+  border-color: #16A34A;
+  background: rgba(22, 163, 74, 0.08);
+}
+
+/* Selección de Fórmulas (panel profesional) */
+:root.light-theme .prof-panel-container {
+  background: #FFFFFF;
+  border-color: #DCDFE6;
+  color: #212121;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+:root.light-theme .prof-panel-title {
+  background: linear-gradient(135deg, #2043F3, #1733C9);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+:root.light-theme .prof-card {
+  background: #F5F5F5;
+  border-color: #DCDFE6;
+}
+:root.light-theme .prof-card:hover {
+  background: #FFFFFF;
+  border-color: #2043F3;
+  box-shadow: 0 8px 20px rgba(32, 67, 243, 0.10);
+}
+:root.light-theme .prof-card-title {
+  color: #212121;
+}
+:root.light-theme .prof-btn.inactive {
+  background: #FFFFFF;
+  color: #5A6270;
+  border-color: #DCDFE6;
+}
+:root.light-theme .prof-btn.inactive:hover {
+  background: #EAECEF;
+  color: #212121;
+  border-color: #B8C0CC;
+}
+:root.light-theme .prof-submenu {
+  background: #FFFFFF;
+  border-color: #CBD5E1;
+}
+:root.light-theme .prof-submenu-label {
+  color: #2043F3;
+}
+:root.light-theme .prof-panel-footer {
+  color: #5A6270;
+  border-top-color: #DCDFE6;
+}
+:root.light-theme .prof-panel-footer::before {
+  color: #2043F3;
+}
+
+/* Monitor de Variables, Toasts y Data Cruda */
+:root.light-theme .var-card {
+  background: #FFFFFF;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+}
+:root.light-theme .var-card-value {
+  text-shadow: none;
+}
+:root.light-theme .toast {
+  background: #FFFFFF;
+  color: #212121;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+:root.light-theme .data-card:hover {
+  border-color: #2043F3 !important;
+  box-shadow: 0 4px 16px rgba(32, 67, 243, 0.12);
+}
+
+/* Scrollbar en modo claro */
+:root.light-theme ::-webkit-scrollbar-track {
+  background: #F5F5F5;
+}
+:root.light-theme ::-webkit-scrollbar-thumb {
+  background: #C4CBD6;
+}
+:root.light-theme ::-webkit-scrollbar-thumb:hover {
+  background: #2043F3;
 }
 

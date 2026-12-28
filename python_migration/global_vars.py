@@ -522,10 +522,12 @@ class GlobalVars:
         self.r_Beta_cd = 0.0
         self.r_Cd_Beta = 0.0
         self.r_K_wedge = 1.0
-        self.r_K_wedge_A = 0.0     # Coeficiente cúbico A (DP^3) calibración K Wedge
-        self.r_K_wedge_B = 0.0     # Coeficiente cuadrático B (DP^2) calibración K Wedge
-        self.r_K_wedge_C = 0.0     # Coeficiente lineal C (DP) calibración K Wedge
-        self.r_K_wedge_D = 1.0     # Término independiente D calibración K Wedge
+        self.r_K_wedge_manual = 1.0      # Factor K manual directo ingresado por el usuario
+        self.b_Wedge_Modo_K_Manual = False  # False = Polinomio Qliq (A..D en BPD); True = Factor K manual
+        self.r_K_wedge_A = 0.0     # Coeficiente cúbico A (DP^3) polinomio Qliq Wedge (BPD)
+        self.r_K_wedge_B = 0.0     # Coeficiente cuadrático B (DP^2) polinomio Qliq Wedge (BPD)
+        self.r_K_wedge_C = 0.0     # Coeficiente lineal C (DP) polinomio Qliq Wedge (BPD)
+        self.r_K_wedge_D = 1.0     # Término independiente D polinomio Qliq Wedge (BPD)
         self.r_AK_W = 0.0
         self.r_Q_Mezcla_W = 0.0
         self.r_Q_Liquido_W = 0.0
