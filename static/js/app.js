@@ -88,11 +88,12 @@ const App = {
             <button @click="handleNavClick(item)"
                     :class="[
                       'nav-side-btn flex items-center gap-2 w-full rounded-lg transition-all duration-200 text-left',
-                      (page === item.key || (item.children && item.children.some(c => c.key === page))) ? 'nav-side-active bg-accent-blue text-white' : 'nav-side-idle text-text-secondary hover:bg-white/10',
+                      (page === item.key || (item.children && item.children.some(c => c.key === page)) || (item.key === 'conf_instrum' && page === 'pvt')) ? 'nav-side-active bg-accent-blue text-white' : 'nav-side-idle text-text-secondary hover:bg-white/10',
                       sidebarOpen ? 'px-3 py-1.5' : 'px-0 py-1.5 justify-center'
                     ]">
               <span class="text-base flex-shrink-0 flex items-center justify-center" v-html="item.icon"></span>
               <span v-if="sidebarOpen" class="text-xs font-semibold truncate leading-tight flex-1">{{ item.label }}</span>
+              <span v-if="sidebarOpen && item.key === 'conf_instrum' && !configAuth.unlocked" class="text-[11px] opacity-80" title="Acceso protegido">🔒</span>
               <span v-if="sidebarOpen && item.children" class="nav-side-chevron text-[10px] text-text-secondary">
                 {{ expandedMenus[item.key] ? '▼' : '▶' }}
               </span>
@@ -101,12 +102,18 @@ const App = {
             <!-- Items del Submenú -->
             <div v-if="sidebarOpen && item.children && expandedMenus[item.key]" class="flex flex-col gap-0.5 pl-6 mt-0.5">
               <button v-for="child in item.children" :key="child.key"
-                      @click="page = child.key; if(window?.innerWidth < 768) sidebarOpen = false"
+                      @click="handleChildClick(item, child)"
                       :class="[
                         'nav-sub-btn flex items-center gap-2 w-full rounded-lg py-1 px-3 transition-all duration-200 text-left text-xs',
                         page === child.key ? 'nav-sub-active bg-accent-steel text-white font-bold' : 'nav-sub-idle text-text-secondary hover:bg-text-primary/5 hover:text-text-primary'
                       ]">
                 <span class="truncate leading-tight">{{ child.label }}</span>
+              </button>
+              <button v-if="item.key === 'conf_instrum' && configAuth.unlocked"
+                      @click="lockConfig"
+                      class="nav-sub-btn nav-sub-idle flex items-center gap-1.5 w-full rounded-lg py-1 px-3 mt-1 transition-all duration-200 text-left text-[11px] text-text-secondary hover:text-text-primary border-t border-border/30 pt-1.5">
+                <span>🔒</span>
+                <span class="truncate leading-tight">Bloquear Configuración</span>
               </button>
             </div>
           </div>
@@ -238,6 +245,67 @@ const App = {
       @close="modalPid.show=false"
       @save="savePid"/>
 
+    <!-- Modal Acceso Configuración (Mantenimiento) -->
+    <div v-if="configAuth.showModal" class="modal-overlay" @click.self="configAuth.showModal = false">
+      <div class="pvt-modal-card animation-scale-in">
+        <div class="prop-card-hdr">
+          <div class="prop-card-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+            Acceso a Configuración
+          </div>
+          <button type="button" @click="configAuth.showModal = false" class="text-text-secondary hover:text-text-primary text-lg leading-none cursor-pointer bg-transparent border-0" title="Cerrar">✕</button>
+        </div>
+        <form @submit.prevent="submitConfigAuth" class="p-5 flex flex-col gap-3.5">
+          <p class="text-xs text-text-secondary leading-relaxed">
+            Ingrese las credenciales de mantenimiento para acceder al menú de configuración.
+          </p>
+          <div class="prop-tile">
+            <div class="prop-lbl">Usuario</div>
+            <input ref="configUserInput"
+                   type="text"
+                   v-model.trim="configAuth.usuario"
+                   @input="configAuth.error = ''"
+                   placeholder="mantenimiento"
+                   autocomplete="off"
+                   required
+                   class="prop-input" />
+          </div>
+          <div class="prop-tile">
+            <div class="prop-lbl">Contraseña</div>
+            <div class="flex items-center gap-2">
+              <input :type="configAuth.showPassword ? 'text' : 'password'"
+                     v-model="configAuth.password"
+                     @input="configAuth.error = ''"
+                     placeholder="••••••••"
+                     autocomplete="off"
+                     required
+                     class="prop-input" />
+              <button type="button"
+                      @click="configAuth.showPassword = !configAuth.showPassword"
+                      class="prop-btn prop-btn-cancel px-2.5 py-2 flex-shrink-0"
+                      :title="configAuth.showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'">
+                {{ configAuth.showPassword ? '🙈' : '👁' }}
+              </button>
+            </div>
+          </div>
+          <div v-if="configAuth.error" class="px-3 py-2 rounded-lg text-xs font-semibold border" style="background:rgba(220,38,38,0.12);border-color:rgba(220,38,38,0.4);color:#ef4444;">
+            {{ configAuth.error }}
+          </div>
+          <div class="flex justify-end gap-2.5 pt-1">
+            <button type="button" @click="configAuth.showModal = false" class="prop-btn prop-btn-cancel">
+              Cancelar
+            </button>
+            <button type="submit" :disabled="configAuth.loading" class="prop-btn prop-btn-edit">
+              {{ configAuth.loading ? 'Verificando...' : 'Ingresar' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Toasts -->
     <div class="toast-container">
       <div v-for="t in toasts" :key="t.id" :class="['toast',t.type]">{{ t.msg }}</div>
@@ -289,7 +357,87 @@ const App = {
       b_SEL_T_baja: false
     });
 
+    const CONFIG_PAGES = new Set([
+      'variable_canvas', 'propiedades', 'pvt', 'rangos',
+      'config_instrument_2', 'config_instrument_3', 'calibracion',
+      'daq_config', 'hart_config', 'modbus_rtu_config', 'config_reporte'
+    ]);
+
+    const configAuth = reactive({
+      unlocked: sessionStorage.getItem('x4_config_unlocked') === '1',
+      showModal: false,
+      usuario: '',
+      password: '',
+      showPassword: false,
+      error: '',
+      loading: false,
+      pendingPage: null
+    });
+    const configUserInput = ref(null);
+
+    function openConfigAuthModal(pendingPage = null) {
+      configAuth.error = '';
+      configAuth.usuario = '';
+      configAuth.password = '';
+      configAuth.showPassword = false;
+      configAuth.pendingPage = pendingPage;
+      configAuth.showModal = true;
+      nextTick(() => { configUserInput.value?.focus(); });
+    }
+
+    async function submitConfigAuth() {
+      if (configAuth.loading) return;
+      configAuth.loading = true;
+      configAuth.error = '';
+      try {
+        const res = await fetch('/api/config-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            usuario: configAuth.usuario,
+            password: configAuth.password
+          })
+        });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d.ok) {
+          configAuth.unlocked = true;
+          sessionStorage.setItem('x4_config_unlocked', '1');
+          configAuth.showModal = false;
+          configAuth.password = '';
+          configAuth.error = '';
+          sidebarOpen.value = true;
+          expandedMenus.conf_instrum = true;
+          if (configAuth.pendingPage) {
+            page.value = configAuth.pendingPage;
+            configAuth.pendingPage = null;
+          }
+          showToast('🔓 Acceso a Configuración habilitado');
+        } else {
+          configAuth.error = d.error || 'Usuario o contraseña incorrectos';
+          configAuth.password = '';
+        }
+      } catch (e) {
+        configAuth.error = 'Error de conexión al validar credenciales';
+      } finally {
+        configAuth.loading = false;
+      }
+    }
+
+    function lockConfig() {
+      configAuth.unlocked = false;
+      sessionStorage.removeItem('x4_config_unlocked');
+      expandedMenus.conf_instrum = false;
+      if (CONFIG_PAGES.has(page.value)) {
+        page.value = 'proceso';
+      }
+      showToast('🔒 Configuración bloqueada');
+    }
+
     function handleNavClick(item) {
+      if (item.key === 'conf_instrum' && !configAuth.unlocked) {
+        openConfigAuthModal(null);
+        return;
+      }
       if (item.children) {
         if (!sidebarOpen.value) {
           sidebarOpen.value = true;
@@ -303,9 +451,17 @@ const App = {
       }
     }
 
+    function handleChildClick(item, child) {
+      if (item.key === 'conf_instrum' && !configAuth.unlocked) {
+        openConfigAuthModal(child.key);
+        return;
+      }
+      page.value = child.key;
+      if (window?.innerWidth < 768) sidebarOpen.value = false;
+    }
+
     const navItems = [
       { key: 'proceso', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M240-440h360v-80H240v80Zm0-120h360v-80H240v80Zm-80 400q-33 0-56.5-23.5T80-240v-480q0-33 23.5-56.5T160-800h640q33 0 56.5 23.5T880-720v480q0 33-23.5 56.5T800-160H160Zm0-80h640v-480H160v480Zm0 0v-480 480Z"/></svg>`, label: 'Inicio / Proceso' },
-      { key: 'variable_canvas', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h560q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-480H200v480Zm80-80v-80h160v80H280Zm0-160v-80h400v80H280Zm240 160v-80h160v80H520Z"/></svg>`, label: 'Monitor Variables' },
       { key: 'historico_alarmas', icon: `<svg xmlns="http://www.w3.org/2000/svg" height="24px" viewBox="0 -960 960 960" width="24px" fill="currentColor"><path d="M440-120v-200h80v200h-80Zm323-101L621-362l57-57 141 142-56 56Zm-566 0-56-56 141-142 57 57-142 141Zm3-539v40h560v-40H200Zm124 120 12 40h288l12-40H324Zm12 120q-26 0-47-15.5T260-576l-20-64h-40q-33 0-56.5-23.5T120-720v-120h720v120q0 33-23.5 56.5T760-640h-40l-26 68q-9 23-29 37.5T620-520H336ZM200-760v40-40Z"/></svg>`, label: 'Hist. Alarmas' },
       {
         key: 'prueba',
@@ -324,6 +480,7 @@ const App = {
 <svg xmlns="http://www.w3.org/2000/svg" height="48px" viewBox="0 -960 960 960" width="25px" fill="currentColor"><path d="m388-80-20-126q-19-7-40-19t-37-25l-118 54-93-164 108-79q-2-9-2.5-20.5T185-480q0-9 .5-20.5T188-521L80-600l93-164 118 54q16-13 37-25t40-18l20-127h184l20 126q19 7 40.5 18.5T669-710l118-54 93 164-108 77q2 10 2.5 21.5t.5 21.5q0 10-.5 21t-2.5 21l108 78-93 164-118-54q-16 13-36.5 25.5T592-206L572-80H388Zm48-60h88l14-112q33-8 62.5-25t53.5-41l106 46 40-72-94-69q4-17 6.5-33.5T715-480q0-17-2-33.5t-7-33.5l94-69-40-72-106 46q-23-26-52-43.5T538-708l-14-112h-88l-14 112q-34 7-63.5 24T306-642l-106-46-40 72 94 69q-4 17-6.5 33.5T245-480q0 17 2.5 33.5T254-413l-94 69 40 72 106-46q24 24 53.5 41t62.5 25l14 112Zm44-210q54 0 92-38t38-92q0-54-38-92t-92-38q-54 0-92 38t-38 92q0 54 38 92t92 38Zm0-130Z"/></svg>`,
         label: 'Configuracion',
         children: [
+          { key: 'variable_canvas', label: 'Monitor Variables' },
           { key: 'propiedades', label: 'Propiedades' },
           { key: 'rangos', label: 'Rangos y Alarmas' },
           { key: 'config_instrument_2', label: 'Seleccion Instrumentos' },
@@ -434,7 +591,8 @@ const App = {
     return {
       page, connected, db_ok, lazos, toasts, alarmas, clock, proc, pid_p, pid_n, modalPid, commErrors,
       sidebarOpen, navItems, openPid, savePid, toggleLazos, loadAlarmas, showToast,
-      expandedMenus, handleNavClick, instrumentSelection, isLightMode, toggleTheme
+      expandedMenus, handleNavClick, handleChildClick, instrumentSelection, isLightMode, toggleTheme,
+      configAuth, configUserInput, submitConfigAuth, lockConfig
     };
   }
 };
@@ -860,24 +1018,52 @@ const DataCrudaPage = {
   template: `
   <div class="p-4 flex flex-col gap-4">
     <!-- Header -->
-    <div class="flex items-center justify-between">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-bold text-text-primary tracking-wide">📊 Data Cruda – Tendencias</h1>
-        <p class="text-xs text-text-secondary mt-0.5">Histórico en tiempo real de variables de proceso</p>
+        <p class="text-xs text-text-secondary mt-0.5">Histórico y tiempo real de variables de proceso</p>
       </div>
-      <div class="flex gap-2 items-center">
-        <span class="text-xs text-text-secondary">Ventana:</span>
-        <select v-model="windowSize" class="bg-bg-card border border-border text-text-primary text-xs rounded px-2 py-1 outline-none focus:border-accent-yellow">
-          <option :value="60">1 min</option>
-          <option :value="120">2 min</option>
-          <option :value="300">5 min</option>
-        </select>
+      <div class="flex flex-wrap gap-2 items-center">
+        <span class="text-xs text-text-secondary font-semibold">Ventana:</span>
+        <div class="flex items-center gap-1 flex-wrap">
+          <button v-for="r in timeRanges" :key="r.key"
+                  @click="selectRange(r.key)"
+                  :class="[
+                    'px-2.5 py-1 rounded-md text-xs font-bold border transition-all',
+                    selectedRange === r.key
+                      ? 'bg-accent-blue text-white border-accent-blue shadow-sm'
+                      : 'bg-bg-card text-text-secondary border-border hover:text-text-primary hover:border-accent-blue/50'
+                  ]">
+            {{ r.label }}
+          </button>
+        </div>
+        <button v-if="proc.b_Prueba_en_Progreso"
+                @click="soloPrueba = !soloPrueba; if (selectedRange !== 'live') fetchHistory(true)"
+                :class="[
+                  'px-2.5 py-1 rounded-md text-[11px] font-bold border transition-all',
+                  soloPrueba
+                    ? 'bg-accent-green text-white border-accent-green'
+                    : 'bg-bg-card text-text-secondary border-border hover:text-text-primary'
+                ]"
+                title="Filtrar solo los registros de la prueba en progreso">
+          {{ soloPrueba ? '✓ Solo Prueba Activa' : 'Solo Prueba Activa' }}
+        </button>
+        <button v-if="selectedRange !== 'live'"
+                @click="fetchHistory(true)"
+                :disabled="loadingHistory"
+                class="px-2 py-1 text-xs font-bold bg-bg-card text-text-primary border border-border rounded hover:border-accent-blue disabled:opacity-50 transition-all"
+                title="Actualizar histórico">
+          ↻
+        </button>
+        <span class="text-[11px] font-mono text-text-secondary min-w-[82px] text-right">
+          {{ loadingHistory ? 'Cargando...' : rangeStatusText }}
+        </span>
         <button @click="clearHistory"
                 class="px-3 py-1 text-xs font-semibold bg-accent-red hover:brightness-110 text-white rounded transition-all">
           🗑 Limpiar
         </button>
         <button @click="paused = !paused"
-                :class="['px-3 py-1 text-xs font-semibold text-text-primary rounded transition-all',
+                :class="['px-3 py-1 text-xs font-semibold text-white rounded transition-all',
                           paused ? 'bg-accent-green hover:brightness-110' : 'bg-yellow-700 hover:brightness-110']">
           {{ paused ? '▶ Reanudar' : '⏸ Pausar' }}
         </button>
@@ -889,9 +1075,9 @@ const DataCrudaPage = {
       <button v-for="v in variables" :key="v.key"
               @click="v.active = !v.active; updateChart()"
               :class="['flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all',
-                        v.active ? 'text-text-primary border-transparent' : 'border-border text-text-secondary bg-transparent hover:bg-text-primary/5']"
+                        v.active ? 'text-white border-transparent' : 'border-border text-text-secondary bg-transparent hover:bg-text-primary/5']"
               :style="v.active ? {background: v.color, boxShadow: '0 0 8px '+v.color+'66'} : {}">
-        <span class="w-2 h-2 rounded-full flex-shrink-0" :style="{background: v.color}"></span>
+        <span class="w-2 h-2 rounded-full flex-shrink-0" :style="{background: v.active ? '#fff' : v.color}"></span>
         {{ v.label }}
       </button>
     </div>
@@ -938,8 +1124,8 @@ const DataCrudaPage = {
               <th class="px-4 py-2 text-left text-text-secondary font-semibold">Variable</th>
               <th class="px-4 py-2 text-right text-text-secondary font-semibold">Valor</th>
               <th class="px-4 py-2 text-right text-text-secondary font-semibold">Unidad</th>
-              <th class="px-4 py-2 text-right text-text-secondary font-semibold">Mín (sesión)</th>
-              <th class="px-4 py-2 text-right text-text-secondary font-semibold">Máx (sesión)</th>
+              <th class="px-4 py-2 text-right text-text-secondary font-semibold">Mín (ventana)</th>
+              <th class="px-4 py-2 text-right text-text-secondary font-semibold">Máx (ventana)</th>
             </tr>
           </thead>
           <tbody>
@@ -960,8 +1146,22 @@ const DataCrudaPage = {
   setup(props) {
     const chartCanvas = ref(null);
     const paused = ref(false);
-    const windowSize = ref(120);  // puntos mostrados
+    const selectedRange = ref('1h');
+    const soloPrueba = ref(false);
+    const loadingHistory = ref(false);
+    const historyError = ref('');
     let chartInstance = null;
+    let refreshTimer = null;
+    let lastLivePush = 0;
+
+    const timeRanges = [
+      { key: 'live', label: 'En vivo', horas: 0,  refreshMs: 0 },
+      { key: '1h',   label: '1h',      horas: 1,  refreshMs: 15000 },
+      { key: '2h',   label: '2h',      horas: 2,  refreshMs: 15000 },
+      { key: '4h',   label: '4h',      horas: 4,  refreshMs: 30000 },
+      { key: '8h',   label: '8h',      horas: 8,  refreshMs: 30000 },
+      { key: '24h',  label: '24h',     horas: 24, refreshMs: 30000 },
+    ];
 
     const variables = reactive([
       { key: 'r_Q_gas_STD',    label: 'FI-03 (Flujo Gas)',    unit: 'MSCFD', color: '#5ac8d4', active: true,  decimals: 2, min: 0, max: 10 },
@@ -983,6 +1183,13 @@ const DataCrudaPage = {
       histStats[v.key] = null;
     });
 
+    const rangeStatusText = computed(() => {
+      if (historyError.value) return historyError.value;
+      const rObj = timeRanges.find(r => r.key === selectedRange.value);
+      const lbl = rObj ? rObj.label : selectedRange.value;
+      return `${lbl} · ${historyLabels.value.length} pts`;
+    });
+
     function fmtVal(val, d = 2) {
       if (val === undefined || val === null) return '—';
       return parseFloat(val).toFixed(d);
@@ -991,6 +1198,22 @@ const DataCrudaPage = {
     function getPercent(key, min, max) {
       const v = parseFloat(props.proc[key] || 0);
       return Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100));
+    }
+
+    function recomputeStats() {
+      variables.forEach(v => {
+        const arr = historyData[v.key] || [];
+        let min = null;
+        let max = null;
+        for (let i = 0; i < arr.length; i++) {
+          const val = arr[i];
+          if (val === null || val === undefined || !Number.isFinite(Number(val))) continue;
+          const n = Number(val);
+          if (min === null || n < min) min = n;
+          if (max === null || n > max) max = n;
+        }
+        histStats[v.key] = (min !== null && max !== null) ? { min, max } : null;
+      });
     }
 
     function clearHistory() {
@@ -1016,7 +1239,8 @@ const DataCrudaPage = {
         pointRadius: 0,
         pointHoverRadius: 4,
         fill: false,
-        tension: 0.35,
+        spanGaps: true,
+        tension: 0.25,
         hidden: !v.active,
         yAxisID: 'y',
       }));
@@ -1054,14 +1278,14 @@ const DataCrudaPage = {
           },
           scales: {
             x: {
-              grid: { color: 'rgba(255,255,255,0.05)' },
-              ticks: { color: '#6b7280', font: { family: 'Roboto Mono', size: 10 }, maxTicksLimit: 10 },
-              border: { color: '#30363d' },
+              grid: { color: 'rgba(148,163,184,0.16)' },
+              ticks: { color: '#64748b', font: { family: 'Roboto Mono', size: 10 }, maxTicksLimit: 10 },
+              border: { color: 'rgba(148,163,184,0.28)' },
             },
             y: {
-              grid: { color: 'rgba(255,255,255,0.05)' },
-              ticks: { color: '#6b7280', font: { family: 'Roboto Mono', size: 10 } },
-              border: { color: '#30363d' },
+              grid: { color: 'rgba(148,163,184,0.16)' },
+              ticks: { color: '#64748b', font: { family: 'Roboto Mono', size: 10 } },
+              border: { color: 'rgba(148,163,184,0.28)' },
             },
           },
         },
@@ -1075,42 +1299,103 @@ const DataCrudaPage = {
       chartInstance.update('none');
     }
 
-    // Observar cambios de proc para añadir puntos
-    let ticker = null;
-    watch(() => props.proc.timestamp, () => {
-      if (paused.value) return;
+    function clearRefreshTimer() {
+      if (refreshTimer) {
+        clearInterval(refreshTimer);
+        refreshTimer = null;
+      }
+    }
+
+    async function fetchHistory(force = false) {
+      const rObj = timeRanges.find(r => r.key === selectedRange.value);
+      if (!rObj || rObj.key === 'live') return;
+      if (!force && paused.value) return;
+      loadingHistory.value = true;
+      historyError.value = '';
+      try {
+        const keys = variables.map(v => v.key).join(',');
+        const url = `/api/tendencias?horas=${rObj.horas}&solo_prueba=${soloPrueba.value ? 1 : 0}&vars=${encodeURIComponent(keys)}`;
+        const res = await fetch(url);
+        const d = await res.json();
+        if (!res.ok || !d.ok) {
+          historyError.value = 'Error al cargar';
+          return;
+        }
+        historyLabels.value = Array.isArray(d.labels) ? [...d.labels] : [];
+        const series = d.series || {};
+        variables.forEach(v => {
+          historyData[v.key] = Array.isArray(series[v.key]) ? [...series[v.key]] : [];
+        });
+        recomputeStats();
+        updateChart();
+      } catch (e) {
+        historyError.value = 'Sin conexión';
+      } finally {
+        loadingHistory.value = false;
+      }
+    }
+
+    function pushLivePoint() {
+      const ts = Date.now();
+      if (ts - lastLivePush < 1000) return;
+      lastLivePush = ts;
       const now = new Date().toLocaleTimeString('es-VE');
-      const maxPts = windowSize.value;
+      const MAX_LIVE = 120;
 
       historyLabels.value.push(now);
-      if (historyLabels.value.length > maxPts) historyLabels.value.shift();
+      if (historyLabels.value.length > MAX_LIVE) historyLabels.value.shift();
 
       variables.forEach(v => {
         const val = parseFloat(props.proc[v.key] || 0);
         historyData[v.key].push(val);
-        if (historyData[v.key].length > maxPts) historyData[v.key].shift();
-
-        // stats
-        if (!histStats[v.key]) {
-          histStats[v.key] = { min: val, max: val };
-        } else {
-          if (val < histStats[v.key].min) histStats[v.key].min = val;
-          if (val > histStats[v.key].max) histStats[v.key].max = val;
-        }
+        if (historyData[v.key].length > MAX_LIVE) historyData[v.key].shift();
       });
 
+      recomputeStats();
       updateChart();
+    }
+
+    function selectRange(rangeKey) {
+      selectedRange.value = rangeKey;
+      historyError.value = '';
+      clearRefreshTimer();
+      const rObj = timeRanges.find(r => r.key === rangeKey);
+      if (!rObj) return;
+      if (rangeKey === 'live') {
+        clearHistory();
+        lastLivePush = 0;
+        pushLivePoint();
+      } else {
+        fetchHistory(true);
+        if (rObj.refreshMs > 0) {
+          refreshTimer = setInterval(() => fetchHistory(false), rObj.refreshMs);
+        }
+      }
+    }
+
+    watch(() => props.proc.timestamp, () => {
+      if (selectedRange.value === 'live' && !paused.value) {
+        pushLivePoint();
+      }
     });
 
     onMounted(() => {
-      nextTick(() => { initChart(); });
+      nextTick(() => {
+        initChart();
+        selectRange('1h');
+      });
     });
 
     onUnmounted(() => {
+      clearRefreshTimer();
       if (chartInstance) chartInstance.destroy();
     });
 
-    return { chartCanvas, variables, paused, windowSize, fmtVal, getPercent, clearHistory, histStats, updateChart };
+    return {
+      chartCanvas, variables, paused, fmtVal, getPercent, clearHistory,
+      histStats, updateChart, timeRanges, selectedRange, selectRange,
+      soloPrueba, loadingHistory, rangeStatusText, fetchHistory
+    };
   }
 };
 
@@ -3247,150 +3532,276 @@ const PruebaProgresoPage = {
 const PropiedadesPage = {
   name: 'PropiedadesPage',
   template: `
-  <div class="p-6 flex flex-col gap-6 w-full max-w-5xl mx-auto animation-fade-in overflow-y-auto h-full">
-    <div class="flex items-center justify-between">
-      <h1 class="text-xl font-bold text-text-primary tracking-wide">⚙️ Configuración de Propiedades Físicas</h1>
-      
-    </div>
-    
-    <!-- SECTION 1: Referencias de Densidad Estandar -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest">
-        Referencias de Densidad Estándar
-      </div>
-      <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-bg-surface/30">
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Densidad Ref Diluente</label>
-          <label class="text-[9px] text-text-secondary mb-2">(g/cm3 @ 60ºF, 14.7 PSIA)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadRefDiluente" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.densidadRefDiluente) }}</span>
-        </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Densidad Ref Crudo</label>
-          <label class="text-[9px] text-text-secondary mb-2">(g/cm3 @ 60ºF, 14.7 PSIA)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadRefCrudo" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.densidadRefCrudo) }}</span>
-        </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Grav Esp Gas</label>
-          <label class="text-[9px] text-text-secondary mb-2">(SG)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.gravEspGas" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.gravEspGas) }}</span>
-        </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Presión Atm</label>
-          <label class="text-[9px] text-text-secondary mb-2">(PSIA)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.presionAtm" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.presionAtm) }}</span>
-        </div>
-      </div>
-    </div>
+  <div class="prop-page animation-fade-in">
 
-    <!-- SECTION 2: Propiedades del Gas Estandar -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest">
-        Propiedades del Gas Estándar
+    <!-- HEADER + ACCIONES -->
+    <div class="prop-header">
+      <div class="flex items-center gap-3.5 min-w-0">
+        <div class="prop-header-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="text-xl font-bold text-text-primary tracking-tight">Configuración de Propiedades Físicas</h1>
+            <span class="prop-status-pill" :class="{ 'is-editing': isEditing }">
+              {{ isEditing ? '● Modo Edición' : 'Solo Lectura' }}
+            </span>
+          </div>
+          <p class="text-xs text-text-secondary mt-0.5">
+            Parámetros termodinámicos, referencias estándar y coeficientes del gas
+          </p>
+        </div>
       </div>
-      <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-8 bg-bg-surface/30">
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Constante de Gas (Kj/Kg/oK)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.constanteGas" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.constanteGas) }}</span>
-        </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Presión Crítica de Gas (PSIA)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.presionCriticaGas" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.presionCriticaGas) }}</span>
-        </div>
-         <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Relación calores específicos del gas (k)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.r_k_mp" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.r_k_mp) }}</span>
-        </div>
-      </div>
-    </div>
 
-    <!-- SECTION 3: Factor de Compresibilidad del Gas Z -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest">
-        Factor de Compresibilidad del Gas Z
-      </div>
-      <div class="p-4 bg-bg-surface/30 flex flex-col items-center gap-4">
-        <div class="grid grid-cols-2 gap-x-12 gap-y-2 w-full max-w-md">
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">A</label>
-            <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.A" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-            <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.A) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">D</label>
-            <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.D" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-            <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.D) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">B</label>
-            <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.B" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-            <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.B) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">E</label>
-            <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.E" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-            <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.E) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">C</label>
-            <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.C" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-            <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.C) }}</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <label class="text-[10px] text-text-primary font-bold">Z</label>
-            <span class="font-mono text-sm text-text-secondary font-semibold">{{ fmtP(propiedades.Z) }}</span>
-          </div>
-        </div>
-        <div class="mt-2 pt-2 border-t border-border/50 w-full flex justify-center items-center gap-4">
-          <label class="text-[10px] text-text-primary font-bold uppercase">Densidad del Gas (Kg/m3)</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadGas" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.densidadGas) }}</span>
-        </div>
-      </div>
-    </div>
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <button @click="openPvt" class="prop-btn prop-btn-pvt" title="Abrir configuración PVT">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 2v7.31L4.6 18.7A2 2 0 0 0 6.33 21h11.34a2 2 0 0 0 1.73-2.3L14 9.31V2"/>
+            <path d="M8.5 2h7"/><path d="M7 16h10"/>
+          </svg>
+          PVT
+        </button>
 
-    <!-- SECTION 4: Numero de Reynolds -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest">
-        Número de Reynolds para Condición de Medida
-      </div>
-      <div class="p-4 grid grid-cols-2 gap-8 bg-bg-surface/30">
-        <div class="flex items-center justify-center gap-4">
-          <label class="text-[10px] text-text-primary font-bold uppercase">Laminar</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.laminar" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.laminar) }}</span>
-        </div>
-        <div class="flex items-center justify-center gap-4">
-          <label class="text-[10px] text-text-primary font-bold uppercase">Wedge</label>
-          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.wedge" class="w-24 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ fmtP(propiedades.wedge) }}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- FOOTER BUTTONS -->
-    <div class="flex items-center justify-between mt-4">
-      <button @click="openPvt" class="px-8 py-2 bg-gray-300 hover:bg-white text-gray-800 font-bold rounded shadow-md border-b-4 border-gray-500 active:border-b-0 active:translate-y-1 transition-all">
-        PVT
-      </button>
-      <button v-if="!isEditing" @click="isEditing = true" class="px-8 py-2 bg-accent-blue text-white font-bold rounded shadow-md border-b-4 border-blue-700 active:border-b-0 active:translate-y-1 transition-all">
+        <button v-if="!isEditing" @click="isEditing = true" class="prop-btn prop-btn-edit">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+          </svg>
           Editar Propiedades
         </button>
+
         <template v-else>
-          <button @click="cancelarEdicion" class="px-8 py-2 bg-gray-600 hover:bg-gray-500 text-text-primary font-bold rounded shadow-md border-b-4 border-border active:border-b-0 active:translate-y-1 transition-all">
+          <button @click="cancelarEdicion" class="prop-btn prop-btn-cancel">
             Cancelar
           </button>
-          <button @click="guardarPropiedades" class="px-8 py-2 bg-accent-green text-white font-bold rounded shadow-md border-b-4 border-green-700 active:border-b-0 active:translate-y-1 transition-all">
-            Guardar Todo
+          <button @click="guardarPropiedades" class="prop-btn prop-btn-save">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+              <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+            </svg>
+            Guardar Cambios
           </button>
         </template>
       </div>
+    </div>
+
+    <!-- SECTION 1: Referencias de Densidad Estándar -->
+    <div class="prop-card">
+      <div class="prop-card-hdr">
+        <div class="prop-card-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+          </svg>
+          Referencias de Densidad Estándar
+        </div>
+        <span class="prop-card-sub">@ 60°F · 14.7 PSIA</span>
+      </div>
+      <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Densidad Ref. Diluente</div>
+            <div class="prop-unit">g/cm³</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadRefDiluente" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.densidadRefDiluente) }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Densidad Ref. Crudo</div>
+            <div class="prop-unit">g/cm³</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadRefCrudo" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.densidadRefCrudo) }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Gravedad Esp. Gas</div>
+            <div class="prop-unit">SG (Aire = 1.0)</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.gravEspGas" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.gravEspGas) }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Presión Atmosférica</div>
+            <div class="prop-unit">PSIA</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.presionAtm" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.presionAtm) }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SECTION 2: Propiedades del Gas Estándar -->
+    <div class="prop-card">
+      <div class="prop-card-hdr">
+        <div class="prop-card-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/>
+          </svg>
+          Propiedades del Gas Estándar
+        </div>
+        <span class="prop-card-sub">Gas Natural / Proceso</span>
+      </div>
+      <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Constante de Gas</div>
+            <div class="prop-unit">kJ / (kg·K)</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.constanteGas" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.constanteGas) }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Presión Crítica de Gas</div>
+            <div class="prop-unit">PSIA</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.presionCriticaGas" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.presionCriticaGas) }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Relación Calores Específicos (k)</div>
+            <div class="prop-unit">Cp / Cv</div>
+          </div>
+          <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.r_k_mp" class="prop-input" />
+          <div v-else class="prop-val">{{ fmtP(propiedades.r_k_mp) }}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ROW 3: Factor Z (7 cols) + Número de Reynolds (5 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Factor de Compresibilidad del Gas Z -->
+      <div class="prop-card lg:col-span-7 flex flex-col">
+        <div class="prop-card-hdr">
+          <div class="prop-card-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+            Factor de Compresibilidad del Gas Z
+          </div>
+          <span class="prop-card-sub">Z = {{ fmtP(propiedades.Z) }}</span>
+        </div>
+        <div class="p-4 flex-1 flex flex-col justify-between gap-3.5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="prop-tile">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge">A</span>
+                <span class="prop-unit">Coef. A</span>
+              </div>
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.A" class="prop-input" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.A) }}</div>
+            </div>
+            <div class="prop-tile">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge">B</span>
+                <span class="prop-unit">Coef. B</span>
+              </div>
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.B" class="prop-input" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.B) }}</div>
+            </div>
+            <div class="prop-tile">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge">C</span>
+                <span class="prop-unit">Coef. C</span>
+              </div>
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.C" class="prop-input" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.C) }}</div>
+            </div>
+            <div class="prop-tile">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge">D</span>
+                <span class="prop-unit">Coef. D</span>
+              </div>
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.D" class="prop-input" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.D) }}</div>
+            </div>
+            <div class="prop-tile">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge">E</span>
+                <span class="prop-unit">Coef. E</span>
+              </div>
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.E" class="prop-input" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.E) }}</div>
+            </div>
+            <div class="prop-tile prop-tile-calc">
+              <div class="flex items-center gap-2">
+                <span class="prop-coef-badge is-z">Z</span>
+                <span class="prop-unit">Calculado</span>
+              </div>
+              <div class="prop-val prop-val-calc">{{ fmtP(propiedades.Z) }}</div>
+            </div>
+          </div>
+
+          <div class="prop-tile prop-tile-row">
+            <div>
+              <div class="prop-lbl">Densidad del Gas</div>
+              <div class="prop-unit">kg/m³ (condición de operación)</div>
+            </div>
+            <div class="w-40 flex justify-end">
+              <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.densidadGas" class="prop-input text-right" />
+              <div v-else class="prop-val">{{ fmtP(propiedades.densidadGas) }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Número de Reynolds -->
+      <div class="prop-card lg:col-span-5 flex flex-col">
+        <div class="prop-card-hdr">
+          <div class="prop-card-title">
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/>
+            </svg>
+            Número de Reynolds
+          </div>
+          <span class="prop-card-sub">Condición de Medida</span>
+        </div>
+        <div class="p-4 flex-1 flex flex-col justify-between gap-3.5">
+          <div class="flex flex-col gap-3.5">
+            <div class="prop-tile prop-tile-row">
+              <div class="flex items-center gap-3">
+                <span class="prop-coef-badge">Re</span>
+                <div>
+                  <div class="prop-lbl">Medidor Laminar</div>
+                  <div class="prop-unit">Referencia de régimen laminar</div>
+                </div>
+              </div>
+              <div class="w-36 flex justify-end">
+                <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.laminar" class="prop-input text-right" />
+                <div v-else class="prop-val">{{ fmtP(propiedades.laminar) }}</div>
+              </div>
+            </div>
+
+            <div class="prop-tile prop-tile-row">
+              <div class="flex items-center gap-3">
+                <span class="prop-coef-badge">Re</span>
+                <div>
+                  <div class="prop-lbl">Medidor Wedge</div>
+                  <div class="prop-unit">Referencia de régimen cuña</div>
+                </div>
+              </div>
+              <div class="w-36 flex justify-end">
+                <input v-if="isEditing" type="number" step="any" v-model.number="propiedades.wedge" class="prop-input text-right" />
+                <div v-else class="prop-val">{{ fmtP(propiedades.wedge) }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="prop-info-strip">
+            <span class="font-bold text-accent-blue flex-shrink-0">ⓘ</span>
+            <span>Valores de referencia/medida de Reynolds empleados por el SoftPLC en el cálculo de caudal.</span>
+          </div>
+        </div>
+      </div>
+
     </div>
 
   </div>
@@ -3446,90 +3857,145 @@ const PvtPage = {
   props: ['proc'],
   emits: ['back', 'toast'],
   template: `
-  <div class="p-6 flex flex-col gap-6 w-full max-w-5xl mx-auto animation-fade-in overflow-y-auto h-full">
-    
-    <!-- SECTION 1: Cálculos de PVT -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest flex items-center justify-center gap-2">
-        <span>🧪</span> Cálculos de PVT
+  <div class="prop-page animation-fade-in">
+
+    <!-- HEADER + ACCIONES -->
+    <div class="prop-header">
+      <div class="flex items-center gap-3.5 min-w-0 flex-wrap">
+        <button @click="$emit('back')" class="prop-btn prop-btn-pvt" title="Volver a Propiedades Físicas">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+          </svg>
+          Propiedades
+        </button>
+        <div class="prop-header-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 2v7.31L4.6 18.7A2 2 0 0 0 6.33 21h11.34a2 2 0 0 0 1.73-2.3L14 9.31V2"/>
+            <path d="M8.5 2h7"/><path d="M7 16h10"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <h1 class="text-xl font-bold text-text-primary tracking-tight">Cálculos PVT y Balance de Masa</h1>
+            <span class="prop-status-pill" :class="pvtMode === 0 ? 'is-calc' : 'is-editing'">
+              {{ pvtMode === 0 ? '● Modo Calculada' : '● Modo Ingresada' }}
+            </span>
+          </div>
+          <p class="text-xs text-text-secondary mt-0.5">
+            Parámetros de solubilidad, factor volumétrico y comparación real vs teórico
+          </p>
+        </div>
       </div>
-      <div class="p-6 grid grid-cols-1 sm:grid-cols-3 gap-8 bg-bg-surface/30">
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">Temp. Yacimiento (°F)</label>
-          <input v-if="pvtMode === 1" type="number" step="0.1" v-model.number="pvt.tempYac" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow font-mono" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ proc?.r_T_Yac_C || 0 }}</span>
+
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <button id="b_PB_PVT"
+                @click="togglePvtMode"
+                :class="['prop-btn', pvtMode === 0 ? 'prop-btn-mode-calc' : 'prop-btn-mode-man']"
+                title="Alternar entre modo Calculada y modo Ingresada">
+          {{ pvtMode === 0 ? '⚡ Modo: Calculada' : '✎ Modo: Ingresada' }}
+        </button>
+
+        <button v-if="pvtMode === 1" @click="cargarDatos" class="prop-btn prop-btn-pvt">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+            <polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>
+          </svg>
+          Cargar Datos PVT
+        </button>
+
+        <button @click="guardarPvtBalance()" class="prop-btn prop-btn-edit">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+            <polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/>
+          </svg>
+          Guardar en BD
+        </button>
+      </div>
+    </div>
+
+    <!-- SECTION 1: Cálculos de PVT -->
+    <div class="prop-card">
+      <div class="prop-card-hdr">
+        <div class="prop-card-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 2v7.31L4.6 18.7A2 2 0 0 0 6.33 21h11.34a2 2 0 0 0 1.73-2.3L14 9.31V2"/>
+            <path d="M8.5 2h7"/><path d="M7 16h10"/>
+          </svg>
+          Cálculos de PVT
         </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">RSO (PCN/BN)</label>
-          <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt.rso" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow font-mono" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ proc?.r_Rso_PT || 0 }}</span>
+        <span class="prop-card-sub">{{ pvtMode === 0 ? 'Cálculo SoftPLC' : 'Ingreso Manual' }}</span>
+      </div>
+      <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">Temp. Yacimiento</div>
+            <div class="prop-unit">°F</div>
+          </div>
+          <input v-if="pvtMode === 1" type="number" step="0.1" v-model.number="pvt.tempYac" class="prop-input" />
+          <div v-else class="prop-val">{{ proc?.r_T_Yac_C || 0 }}</div>
         </div>
-        <div class="flex flex-col items-center text-center">
-          <label class="text-[10px] text-text-primary font-bold uppercase mb-1">BO (BY/BN)</label>
-          <input v-if="pvtMode === 1" type="number" step="0.001" v-model.number="pvt.bo" class="w-32 bg-bg-primary border border-border rounded px-2 py-1 text-text-primary text-xs text-center outline-none focus:border-accent-yellow font-mono" />
-          <span v-else class="font-mono text-sm text-accent-yellow font-semibold">{{ proc?.r_Bo_PT || proc?.r_Bo || 0 }}</span>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">RSO</div>
+            <div class="prop-unit">PCN/BN</div>
+          </div>
+          <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt.rso" class="prop-input" />
+          <div v-else class="prop-val">{{ proc?.r_Rso_PT || 0 }}</div>
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">BO</div>
+            <div class="prop-unit">BY/BN</div>
+          </div>
+          <input v-if="pvtMode === 1" type="number" step="0.001" v-model.number="pvt.bo" class="prop-input" />
+          <div v-else class="prop-val">{{ proc?.r_Bo_PT || proc?.r_Bo || 0 }}</div>
         </div>
       </div>
     </div>
 
     <!-- SECTION 2: Balance de Masa -->
-    <div class="bg-bg-card border border-border shadow-lg rounded-xl overflow-hidden">
-      <div class="bg-accent-blue/20 text-center text-accent-blue font-bold py-2 text-xs border-b border-border uppercase tracking-widest flex items-center justify-center gap-2">
-        <span>⚖️</span> Balance de Masa
+    <div class="prop-card">
+      <div class="prop-card-hdr">
+        <div class="prop-card-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="3" x2="12" y2="21"/><path d="M5 7h14"/>
+            <path d="M5 7l-2.5 7a2.5 2.5 0 0 0 5 0L5 7z"/><path d="M19 7l-2.5 7a2.5 2.5 0 0 0 5 0L19 7z"/>
+            <line x1="8" y1="21" x2="16" y2="21"/>
+          </svg>
+          Balance de Masa
+        </div>
+        <span class="prop-card-sub">Real vs Teórico</span>
       </div>
-      <div class="overflow-x-auto bg-bg-surface/30">
-        <table class="w-full text-xs text-left border-collapse">
+      <div class="overflow-x-auto">
+        <table class="pvt-table">
           <thead>
-            <tr class="border-b border-border/50 bg-text-primary/5">
-              <th class="p-3 font-bold text-text-secondary uppercase tracking-wider">Parámetro</th>
-              <th class="p-3 font-bold text-text-secondary uppercase tracking-wider text-center">Reales</th>
-              <th class="p-3 font-bold text-text-secondary uppercase tracking-wider text-center">Teórico</th>
-              <th class="p-3 font-bold text-text-secondary uppercase tracking-wider text-center">Error %</th>
+            <tr>
+              <th class="text-left">Parámetro</th>
+              <th class="text-right">Reales</th>
+              <th class="text-right">Teórico</th>
+              <th class="text-center">Error %</th>
             </tr>
           </thead>
-          <tbody class="text-text-primary">
-            <tr v-for="row in balanceRows" :key="row.label" class="border-b border-border/30 hover:bg-text-primary/5 transition-colors">
-              <td class="p-3 font-semibold">{{ row.label }}</td>
-              <td class="p-3 text-center">
-                <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt[row.key+'_real']" class="w-24 bg-bg-primary border border-border rounded px-1.5 py-0.5 text-xs text-center outline-none focus:border-accent-yellow font-mono" />
-                <span v-else class="font-mono text-xs text-accent-yellow">{{ (proc && row.real_key ? proc[row.real_key] : 0) || 0 }}</span>
+          <tbody>
+            <tr v-for="row in balanceRows" :key="row.label">
+              <td class="pvt-param">{{ row.label }}</td>
+              <td class="text-right">
+                <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt[row.key+'_real']" class="pvt-input" />
+                <span v-else class="pvt-num">{{ (proc && row.real_key ? proc[row.real_key] : 0) || 0 }}</span>
               </td>
-              <td class="p-3 text-center">
-                <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt[row.key+'_teo']" class="w-24 bg-bg-primary border border-border rounded px-1.5 py-0.5 text-xs text-center outline-none focus:border-accent-yellow font-mono" />
-                <span v-else class="font-mono text-xs text-accent-yellow">{{ (proc && row.teo_key ? proc[row.teo_key] : 0) || 0 }}</span>
+              <td class="text-right">
+                <input v-if="pvtMode === 1" type="number" step="0.01" v-model.number="pvt[row.key+'_teo']" class="pvt-input" />
+                <span v-else class="pvt-num">{{ (proc && row.teo_key ? proc[row.teo_key] : 0) || 0 }}</span>
               </td>
-              <td class="p-3 text-center text-accent-yellow font-mono font-semibold">{{ calcError(pvtMode===1 ? pvt[row.key+'_real'] : (proc && row.real_key ? proc[row.real_key] : 0), pvtMode===1 ? pvt[row.key+'_teo'] : (proc && row.teo_key ? proc[row.teo_key] : 0)) }}%</td>
+              <td class="text-center">
+                <span class="pvt-err-pill"
+                      :class="(() => { const e = Math.abs(parseFloat(calcError(pvtMode===1 ? pvt[row.key+'_real'] : (proc && row.real_key ? proc[row.real_key] : 0), pvtMode===1 ? pvt[row.key+'_teo'] : (proc && row.teo_key ? proc[row.teo_key] : 0))) || 0); return e <= 5 ? 'pvt-err-ok' : (e <= 15 ? 'pvt-err-warn' : 'pvt-err-high'); })()">
+                  {{ calcError(pvtMode===1 ? pvt[row.key+'_real'] : (proc && row.real_key ? proc[row.real_key] : 0), pvtMode===1 ? pvt[row.key+'_teo'] : (proc && row.teo_key ? proc[row.teo_key] : 0)) }}%
+                </span>
+              </td>
             </tr>
           </tbody>
         </table>
-      </div>
-    </div>
-
-    <!-- Botón modo PVT -->
-    <div class="flex flex-col items-center justify-center mt-2 gap-1">
-      <span class="text-[10px] text-text-secondary uppercase tracking-wider font-semibold">Modo de Operación PVT:</span>
-      <button id="b_PB_PVT"
-              @click="togglePvtMode"
-              :class="['px-8 py-2 font-bold rounded shadow-md border-b-4 active:border-b-0 active:translate-y-1 transition-all flex items-center gap-2',
-                       pvtMode===0
-                         ? 'bg-accent-green text-white border-green-700'
-                         : 'bg-accent-orange text-white border-orange-700']">
-        <span>{{ pvtMode===0 ? '⚡ MODO: CALCULADA' : '📝 MODO: INGRESADA' }}</span>
-      </button>
-    </div>
-
-    <!-- FOOTER BUTTONS -->
-    <div class="flex items-center justify-between mt-4 flex-wrap gap-3">
-      <button @click="$emit('back')" class="w-10 h-10 rounded-full bg-accent-green flex items-center justify-center text-white shadow-lg hover:brightness-110 active:scale-95 transition-all">
-        <span class="text-xl">⬅️</span>
-      </button>
-      <div class="flex items-center gap-3">
-        <button v-if="pvtMode === 1" @click="cargarDatos" class="px-6 py-2 bg-gray-300 hover:bg-white text-gray-800 font-bold rounded shadow-md border-b-4 border-gray-500 active:border-b-0 active:translate-y-1 transition-all text-xs flex items-center gap-1.5">
-          <span>📋</span> Cargar Datos PVT
-        </button>
-        <button @click="guardarPvtBalance" class="px-8 py-2 bg-accent-blue hover:brightness-110 text-white font-bold rounded shadow-md border-b-4 border-blue-700 active:border-b-0 active:translate-y-1 transition-all text-xs flex items-center gap-2">
-          <span>💾</span> Guardar Datos en BD
-        </button>
       </div>
     </div>
 
@@ -3669,27 +4135,40 @@ const PvtDataModal = {
   emits: ['close', 'save'],
   template: `
   <div class="modal-overlay" @click.self="$emit('close')">
-    <div class="bg-[#d1e8f7] border-2 border-[#1a6496] p-6 rounded shadow-2xl w-80 animation-scale-in">
-      <div class="text-center text-[#1a6496] font-bold text-sm mb-6 tracking-widest uppercase flex items-center justify-center gap-1.5">
-        <span>🧪</span> DATOS PVT
-      </div>
-      <div class="flex flex-col gap-4 mb-6 px-4">
-        <div class="flex items-center justify-between gap-4">
-          <label class="text-xs font-bold text-gray-800">RSO</label>
-          <input type="number" step="0.01" v-model.number="form.rso" class="w-32 bg-white border border-gray-300 rounded px-2 py-1 text-xs text-center text-gray-800 outline-none focus:border-accent-blue font-mono" />
+    <div class="pvt-modal-card animation-scale-in">
+      <div class="prop-card-hdr">
+        <div class="prop-card-title">
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 2v7.31L4.6 18.7A2 2 0 0 0 6.33 21h11.34a2 2 0 0 0 1.73-2.3L14 9.31V2"/>
+            <path d="M8.5 2h7"/><path d="M7 16h10"/>
+          </svg>
+          Datos PVT
         </div>
-        <div class="flex items-center justify-between gap-4">
-          <label class="text-xs font-bold text-gray-800">BO</label>
-          <input type="number" step="0.001" v-model.number="form.bo" class="w-32 bg-white border border-gray-300 rounded px-2 py-1 text-xs text-center text-gray-800 outline-none focus:border-accent-blue font-mono" />
-        </div>
+        <button @click="$emit('close')" class="text-text-secondary hover:text-text-primary text-lg leading-none cursor-pointer bg-transparent border-0" title="Cerrar">✕</button>
       </div>
-      <div class="flex justify-center gap-3">
-        <button @click="$emit('close')" class="px-6 py-1.5 bg-gray-300 hover:bg-gray-400 text-gray-800 font-bold rounded shadow border border-gray-400 active:translate-y-0.5 transition-all uppercase text-xs">
-          Cancelar
-        </button>
-        <button @click="save" class="px-8 py-1.5 bg-[#1a6496] hover:bg-[#15527b] text-white font-bold rounded shadow-md border border-[#144d73] active:translate-y-0.5 transition-all uppercase text-xs">
-          Guardar PVT
-        </button>
+      <div class="p-5 flex flex-col gap-3.5">
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">RSO</div>
+            <div class="prop-unit">PCN/BN</div>
+          </div>
+          <input type="number" step="0.01" v-model.number="form.rso" class="prop-input" />
+        </div>
+        <div class="prop-tile">
+          <div>
+            <div class="prop-lbl">BO</div>
+            <div class="prop-unit">BY/BN</div>
+          </div>
+          <input type="number" step="0.001" v-model.number="form.bo" class="prop-input" />
+        </div>
+        <div class="flex justify-end gap-2.5 pt-2">
+          <button @click="$emit('close')" class="prop-btn prop-btn-cancel">
+            Cancelar
+          </button>
+          <button @click="save" class="prop-btn prop-btn-edit">
+            Guardar PVT
+          </button>
+        </div>
       </div>
     </div>
   </div>

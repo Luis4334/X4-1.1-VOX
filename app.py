@@ -6127,6 +6127,23 @@ def canvas_layout_save():
 
 
 # ─────────────────────────────────────────────────────────────
+# Autenticación para sección Configuración (Mantenimiento)
+# ─────────────────────────────────────────────────────────────
+
+@app.route("/api/config-auth", methods=["POST"])
+def config_auth():
+    import hmac
+    data = request.get_json(silent=True) or {}
+    usuario = str(data.get("usuario", "")).strip().lower()
+    password = str(data.get("password", ""))
+    user_ok = hmac.compare_digest(usuario, "mantenimiento")
+    pass_ok = hmac.compare_digest(password, "Orinoco33")
+    if user_ok and pass_ok:
+        return jsonify({"ok": True, "usuario": "mantenimiento"})
+    return jsonify({"ok": False, "error": "Usuario o contraseña incorrectos"}), 401
+
+
+# ─────────────────────────────────────────────────────────────
 # Histórico de tendencias (1h / 2h / 4h / 8h / 24h)
 # ─────────────────────────────────────────────────────────────
 
